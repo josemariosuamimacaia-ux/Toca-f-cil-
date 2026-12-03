@@ -20,11 +20,15 @@ MVP responsivo em Flask para comerciantes e revendedores em Angola.
 2. Criar ambiente virtual: `python -m venv .venv`
 3. Ativar o ambiente virtual.
 4. Instalar: `pip install -r requirements.txt`
-5. Definir uma chave secreta forte em `SECRET_KEY`.
+5. **Render (serviço já existente):** abre o serviço CotaFácil > Environment > Add Environment Variable. Cria `SECRET_KEY` com uma chave aleatória forte (não a publiques nem a partilhes), guarda e faz Manual Deploy. O `render.yaml` já contém `generateValue: true`, mas serviços criados manualmente podem precisar desta variável adicionada no painel ou de sincronização do Blueprint.
 6. Executar: `python app.py`
 7. Abrir `http://127.0.0.1:5000`.
 
 SQLite é usado localmente. Em produção, configurar `DATABASE_URL` para PostgreSQL.
+
+## Corrigir SECRET_KEY no Render
+
+Se os logs mostrarem `Define SECRET_KEY nas variáveis de ambiente antes de iniciar em produção`, o serviço existente não recebeu a variável do Blueprint. No Render, abre o serviço **cotafacil** > **Environment** > **Add Environment Variable**; em Key escreve `SECRET_KEY` e em Value coloca uma chave aleatória forte e privada. Guarda e executa **Manual Deploy**. Não coloques a chave no GitHub nem a envies por mensagem. O `render.yaml` já define `generateValue: true` para novas criações via Blueprint; sincroniza o Blueprint se estiveres a gerir o serviço por esse método.
 
 ## Publicar no Render
 O `render.yaml` descreve um serviço web e uma base de dados. Antes de publicar, rever os planos disponíveis e os respetivos custos/limites na conta Render. Não assumir que a infraestrutura será permanentemente gratuita.

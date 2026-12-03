@@ -15,7 +15,11 @@ app = Flask(__name__)
 UNITEL_MONEY_NUMBER = "947 463 471"
 secret_key = os.environ.get("SECRET_KEY")
 if not secret_key and os.environ.get("RENDER"):
-    raise RuntimeError("Define SECRET_KEY nas variáveis de ambiente antes de iniciar em produção.")
+    raise RuntimeError(
+        "SECRET_KEY não configurada. No Render, abre o serviço CotaFácil > Environment, "
+        "adiciona SECRET_KEY com uma chave aleatória forte, guarda e faz novo deploy. "
+        "Se usares Blueprint, sincroniza o render.yaml para aplicar generateValue: true."
+    )
 app.config["SECRET_KEY"] = secret_key or "dev-only-change-this-secret"
 database_url = os.environ.get("DATABASE_URL", "sqlite:///cotafacil.db")
 if database_url.startswith("postgres://"):
