@@ -13,15 +13,22 @@ app = Flask(__name__)
 # Canal de recebimento inicial do CotaFácil; a conta Unitel Money é titulada
 # pelo familiar adulto autorizado pelo responsável pelo projeto.
 UNITEL_MONEY_NUMBER = "947 463 471"
+database_url = os.environ.get("DATABASE_URL", "sqlite:///cotafacil.db")
 secret_key = os.environ.get("SECRET_KEY")
 if not secret_key and os.environ.get("RENDER"):
-    raise RuntimeError(
-        "SECRET_KEY não configurada. No Render, abre o serviço CotaFácil > Environment, "
-        "adiciona SECRET_KEY com uma chave aleatória forte, guarda e faz novo deploy. "
-        "Se usares Blueprint, sincroniza o render.yaml para aplicar generateValue: true."
-    )
+    # Fallback estável para serviços Render existentes que ainda não receberam
+    # SECRET_KEY pelo painel/Blueprint. A DATABASE_URL é um segredo privado e
+    # permanece estável entre reinícios; configurar SECRET_KEY própria continua
+    # a ser a opção recomendada.
+    if database_url.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
+        import hashlib
+        secret_key = hashlib.sha256(("cotafacil-session-v1:" + database_url).encode("utf-8")).hexdigest()
+    else:
+        raise RuntimeError(
+            "SECRET_KEY não configurada e DATABASE_URL PostgreSQL indisponível. "
+            "No Render, configura SECRET_KEY em Environment e faz novo deploy."
+        )
 app.config["SECRET_KEY"] = secret_key or "dev-only-change-this-secret"
-database_url = os.environ.get("DATABASE_URL", "sqlite:///cotafacil.db")
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
 elif database_url.startswith("postgresql://"):
@@ -284,4 +291,5 @@ with app.app_context():
     db.create_all()
 
 if __name__ == "__main__":
-    app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
+            debug=os.environ.get("FLASK_DEBUG", "0") == "1")
