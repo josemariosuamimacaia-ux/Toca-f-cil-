@@ -3,7 +3,7 @@ services:
     name: cotafacil
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:${PORT:-10000}
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.6
@@ -15,6 +15,8 @@ services:
         fromDatabase:
           name: cotafacil-db
           property: connectionString
+      - key: BAI_PAYMENT_DETAILS
+        value: "Dados bancários BAI a confirmar."
 databases:
   - name: cotafacil-db
     plan: free

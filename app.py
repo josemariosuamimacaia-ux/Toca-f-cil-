@@ -1,46 +1,59 @@
 import os
+import secrets
+import logging
 from datetime import datetime, timedelta, date
 from decimal import Decimal, InvalidOperation
 
-from flask import Flask, render_template, request, redirect, url_for, flash, make_response
+from flask import Flask, render_template, request, redirect, url_for, flash, make_response, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 app = Flask(__name__)
 
-# Canal de recebimento inicial do CotaFácil; a conta Unitel Money é titulada
-# pelo familiar adulto autorizado pelo responsável pelo projeto.
-UNITEL_MONEY_NUMBER = "947 463 471"
-database_url = os.environ.get("DATABASE_URL", "sqlite:///cotafacil.db")
-secret_key = os.environ.get("SECRET_KEY")
-if not secret_key and os.environ.get("RENDER"):
-    # Fallback estável para serviços Render existentes que ainda não receberam
-    # SECRET_KEY pelo painel/Blueprint. A DATABASE_URL é um segredo privado e
-    # permanece estável entre reinícios; configurar SECRET_KEY própria continua
-    # a ser a opção recomendada.
-    if database_url.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
-        import hashlib
-        secret_key = hashlib.sha256(("cotafacil-session-v1:" + database_url).encode("utf-8")).hexdigest()
-    else:
-        raise RuntimeError(
-            "SECRET_KEY não configurada e DATABASE_URL PostgreSQL indisponível. "
-            "No Render, configura SECRET_KEY em Environment e faz novo deploy."
-        )
-app.config["SECRET_KEY"] = secret_key or "dev-only-change-this-secret"
+# Canais de pagamento: o número móvel foi indicado pelo responsável do projeto.
+UNITEL_MONEY_NUMBER = os.environ.get("UNITEL_MONEY_NUMBER", "947 463 471")
+BAI_PAYMENT_DETAILS = os.environ.get("BAI_PAYMENT_DETAILS", "Dados bancários BAI a confirmar.")
+
+# Em produção, preferir sempre PostgreSQL através de DATABASE_URL.
+# Se a variável faltar no Render, usa SQLite temporário apenas para permitir
+# diagnóstico/visualização; os dados NÃO são persistentes entre reinícios/deploys.
+raw_database_url = os.environ.get("DATABASE_URL", "").strip()
+using_temporary_storage = False
+if not raw_database_url and os.environ.get("RENDER"):
+    database_url = "sqlite:////tmp/cotafacil-preview.db"
+    using_temporary_storage = True
+    logging.warning("DATABASE_URL ausente: CotaFácil iniciou em SQLite temporário. Configure PostgreSQL antes de aceitar utilizadores.")
+elif raw_database_url:
+    database_url = raw_database_url
+else:
+    database_url = "sqlite:///cotafacil.db"
+
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
 elif database_url.startswith("postgresql://"):
-    # Render fornece normalmente postgresql://; usar o driver psycopg 3 instalado.
     database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+secret_key = os.environ.get("SECRET_KEY", "").strip()
+if not secret_key:
+    # Fallback para evitar que a ausência da variável derrube o processo.
+    # Em Render sem DATABASE_URL a chave muda ao reiniciar; configure SECRET_KEY.
+    secret_key = secrets.token_urlsafe(48)
+    logging.warning("SECRET_KEY ausente: foi criada uma chave temporária. Configure SECRET_KEY em Render > Environment.")
+
+app.config["SECRET_KEY"] = secret_key
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1" if os.environ.get("RENDER") else "0") == "1"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+app.config["COTAFACIL_TEMPORARY_STORAGE"] = using_temporary_storage
 
 db = SQLAlchemy(app)
 csrf = CSRFProtect(app)
@@ -88,7 +101,12 @@ class StockItem(db.Model):
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    try:
+        return db.session.get(User, int(user_id))
+    except Exception:
+        app.logger.exception("Falha ao carregar sessão de utilizador; verifica a base de dados.")
+        db.session.rollback()
+        return None
 
 @app.after_request
 def security_headers(response):
@@ -119,6 +137,20 @@ def google_site_verification():
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "public, max-age=300"
     return response
+
+@app.route("/saude")
+def health_check():
+    """Diagnóstico público sem expor URLs, credenciais ou dados dos utilizadores."""
+    try:
+        db.session.execute(text("SELECT 1"))
+        payload = {"status": "ok", "database": "ok"}
+        if app.config.get("COTAFACIL_TEMPORARY_STORAGE"):
+            payload["warning"] = "SQLite temporário: configura DATABASE_URL PostgreSQL antes de usar com clientes."
+        return jsonify(payload), 200
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Health check: base de dados indisponível.")
+        return jsonify({"status": "degraded", "database": "unavailable", "hint": "Verifica DATABASE_URL e a ligação PostgreSQL no Render."}), 503
 
 @app.route("/robots.txt")
 def robots_txt():
@@ -281,15 +313,33 @@ def partners():
 @app.route("/pagamentos")
 @login_required
 def payments():
-    return render_template("payments.html", unitel_money_number=UNITEL_MONEY_NUMBER)
+    return render_template("payments.html", unitel_money_number=UNITEL_MONEY_NUMBER, bai_payment_details=BAI_PAYMENT_DETAILS)
 
 @app.errorhandler(404)
 def not_found(error):
     return render_template("404.html"), 404
 
+@app.errorhandler(SQLAlchemyError)
+def database_error(error):
+    db.session.rollback()
+    app.logger.exception("Erro de base de dados ao processar pedido.")
+    return render_template("500.html", reference="DATABASE"), 503
+
+@app.errorhandler(500)
+def internal_error(error):
+    db.session.rollback()
+    app.logger.exception("Erro interno não tratado no CotaFácil.")
+    return render_template("500.html", reference="APP"), 500
+
+# Não impedir o Gunicorn de abrir a porta se o PostgreSQL estiver temporariamente
+# indisponível. A rota /saude mostra o estado real da ligação.
 with app.app_context():
-    db.create_all()
+    try:
+        db.create_all()
+        app.logger.info("CotaFácil: tabelas verificadas/criadas com sucesso.")
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Não foi possível inicializar as tabelas. Verifica DATABASE_URL/PostgreSQL.")
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "10000")),
-            debug=os.environ.get("FLASK_DEBUG", "0") == "1")
+    app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")
