@@ -16,33 +16,33 @@ app = Flask(__name__)
 
 # Canais de pagamento: o número móvel foi indicado pelo responsável do projeto.
 UNITEL_MONEY_NUMBER = os.environ.get("UNITEL_MONEY_NUMBER", "947 463 471")
-BAI_PAYMENT_DETAILS = os.environ.get("BAI_PAYMENT_DETAILS", "Dados bancários BAI a confirmar.")
+BAI_PAYMENT_DETAILS = os.environ.get("BAI_PAYMENT_DETAILS", "")
 
-# Em produção, preferir sempre PostgreSQL através de DATABASE_URL.
-# Se a variável faltar no Render, usa SQLite temporário apenas para permitir
-# diagnóstico/visualização; os dados NÃO são persistentes entre reinícios/deploys.
+# Em produção, PostgreSQL e uma chave persistente são obrigatórios.
+# Localmente, SQLite continua disponível para desenvolvimento.
+is_render = bool(os.environ.get("RENDER"))
 raw_database_url = os.environ.get("DATABASE_URL", "").strip()
-using_temporary_storage = False
-if not raw_database_url and os.environ.get("RENDER"):
-    database_url = "sqlite:////tmp/cotafacil-preview.db"
-    using_temporary_storage = True
-    logging.warning("DATABASE_URL ausente: CotaFácil iniciou em SQLite temporário. Configure PostgreSQL antes de aceitar utilizadores.")
-elif raw_database_url:
+if raw_database_url:
     database_url = raw_database_url
+    if database_url.startswith("postgres://"):
+        database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+    elif database_url.startswith("postgresql://"):
+        database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+elif is_render:
+    raise RuntimeError(
+        "DATABASE_URL não configurada. Liga uma base PostgreSQL existente ao serviço CotaFácil no Render."
+    )
 else:
     database_url = "sqlite:///cotafacil.db"
 
-if database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
-elif database_url.startswith("postgresql://"):
-    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-
 secret_key = os.environ.get("SECRET_KEY", "").strip()
+if not secret_key and is_render:
+    raise RuntimeError(
+        "SECRET_KEY não configurada. Define uma chave privada e persistente em Render > Environment."
+    )
 if not secret_key:
-    # Fallback para evitar que a ausência da variável derrube o processo.
-    # Em Render sem DATABASE_URL a chave muda ao reiniciar; configure SECRET_KEY.
+    # Apenas para desenvolvimento local; nunca é usado no Render.
     secret_key = secrets.token_urlsafe(48)
-    logging.warning("SECRET_KEY ausente: foi criada uma chave temporária. Configure SECRET_KEY em Render > Environment.")
 
 app.config["SECRET_KEY"] = secret_key
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url
@@ -53,7 +53,6 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1" if os.environ.get("RENDER") else "0") == "1"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
-app.config["COTAFACIL_TEMPORARY_STORAGE"] = using_temporary_storage
 
 db = SQLAlchemy(app)
 csrf = CSRFProtect(app)
@@ -143,10 +142,7 @@ def health_check():
     """Diagnóstico público sem expor URLs, credenciais ou dados dos utilizadores."""
     try:
         db.session.execute(text("SELECT 1"))
-        payload = {"status": "ok", "database": "ok"}
-        if app.config.get("COTAFACIL_TEMPORARY_STORAGE"):
-            payload["warning"] = "SQLite temporário: configura DATABASE_URL PostgreSQL antes de usar com clientes."
-        return jsonify(payload), 200
+        return jsonify({"status": "ok", "database": "ok"}), 200
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Health check: base de dados indisponível.")
@@ -183,8 +179,8 @@ def register():
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
-        if not name or not email or len(password) < 8:
-            flash("Preenche os campos e usa uma palavra-passe com pelo menos 8 caracteres.", "danger")
+        if not name or len(name) > 100 or not email or len(email) > 160 or "@" not in email or len(password) < 8 or len(password) > 128:
+            flash("Confirma o nome, um email válido e uma palavra-passe entre 8 e 128 caracteres.", "danger")
         elif User.query.filter_by(email=email).first():
             flash("Este email já está registado.", "warning")
         else:
@@ -229,7 +225,7 @@ def parse_money(field, label):
     raw = request.form.get(field, "0").strip().replace(" ", "").replace(",", ".")
     try:
         value = Decimal(raw)
-        if value < 0:
+        if not value.is_finite() or value < 0:
             raise InvalidOperation
         return value
     except (InvalidOperation, ValueError):
@@ -241,13 +237,13 @@ def calculator():
     result = None
     if request.method == "POST":
         try:
-            product = request.form.get("product", "").strip()
+            product = request.form.get("product", "").strip()[:140]
             quantity = int(request.form.get("quantity", "0"))
             purchase = parse_money("purchase", "preço total de compra")
             freight = parse_money("freight", "frete")
             other = parse_money("other", "outros custos")
             selling = parse_money("selling", "preço de venda unitário")
-            if not product or quantity <= 0 or quantity > 10000000 or selling <= 0:
+            if not product or len(product) > 140 or quantity <= 0 or quantity > 10000000 or selling <= 0:
                 raise ValueError("Indica o produto, uma quantidade válida e um preço de venda superior a zero.")
             total = purchase + freight + other
             unit = total / Decimal(quantity)
@@ -262,8 +258,9 @@ def calculator():
                 revenue_kz=revenue, estimated_profit_kz=profit)
             db.session.add(sim)
             db.session.commit()
-        except (ValueError, InvalidOperation):
-            flash(str(__import__("sys").exc_info()[1]), "danger")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
     return render_template("calculator.html", result=result)
 
 @app.route("/historico")
@@ -277,17 +274,18 @@ def history():
 def stock_page():
     if request.method == "POST":
         try:
-            product = request.form.get("product", "").strip()
+            product = request.form.get("product", "").strip()[:140]
             quantity = int(request.form.get("quantity", "0"))
             unit_cost = parse_money("unit_cost", "custo unitário")
-            if not product or quantity <= 0 or unit_cost <= 0:
+            if not product or len(product) > 140 or quantity <= 0 or quantity > 10000000 or unit_cost <= 0:
                 raise ValueError("Indica o produto, quantidade e custo unitário válidos.")
             db.session.add(StockItem(user_id=current_user.id, product=product, quantity=quantity, unit_cost_kz=unit_cost))
             db.session.commit()
             flash("Produto adicionado ao stock.", "success")
             return redirect(url_for("stock_page"))
-        except (ValueError, InvalidOperation):
-            flash(str(__import__("sys").exc_info()[1]), "danger")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
     items = StockItem.query.filter_by(user_id=current_user.id).order_by(StockItem.created_at.desc()).all()
     return render_template("stock.html", items=items)
 
@@ -336,10 +334,10 @@ def internal_error(error):
 with app.app_context():
     try:
         db.create_all()
-        app.logger.info("CotaFácil: tabelas verificadas/criadas com sucesso.")
+        app.logger.info("CotaFácil: tabelas verificadas/criadas. Nota: create_all não substitui migrações de esquema.")
     except SQLAlchemyError:
         db.session.rollback()
-        app.logger.exception("Não foi possível inicializar as tabelas. Verifica DATABASE_URL/PostgreSQL.")
+        app.logger.exception("Não foi possível inicializar as tabelas. Verifica DATABASE_URL e a ligação PostgreSQL.")
 
 if __name__ == "__main__":
     app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")

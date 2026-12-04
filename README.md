@@ -1,59 +1,43 @@
-# CotaFácil v1
+# CotaFácil
 
-MVP responsivo em Flask para comerciantes e revendedores em Angola.
+Aplicação web Flask para comerciantes e revendedores em Angola.
 
-## Funcionalidades
-- Registo e autenticação com palavras-passe protegidas por hash e formulários com proteção CSRF.
-- Cookies de sessão HTTP-only, SameSite e Secure em produção; cabeçalhos básicos de segurança.
-- Rota `/saude` para verificar a aplicação e a ligação à base de dados.
-- Endpoint e ficheiro de verificação Google preservados: `/google4a5cd989738543d6.html`.
-- `robots.txt` e `sitemap.xml` públicos para descoberta pelos motores de busca.
-- Calculadora de custo total, custo unitário, receita e lucro estimado.
+## Funcionalidades atualmente implementadas
+- Registo e autenticação com palavras-passe armazenadas com hash.
+- Proteção CSRF nos formulários.
+- Sessões com cookies HTTP-only, SameSite e Secure configurável.
+- PostgreSQL para produção; SQLite apenas para desenvolvimento/testes locais.
+- Diagnóstico de aplicação e ligação à base de dados em `/saude`.
+- Calculadora de custos, custo unitário, receita, lucro estimado e margem.
 - Histórico privado de simulações.
 - Registo básico de stock e valor investido.
-- Mapa de presença: Angola ativo; outros países claramente identificados como expansão planeada.
-- Área inicial para parceiros comerciais.
-- Página de formas de pagamento com Unitel Money e transferência BAI configurável por `BAI_PAYMENT_DETAILS` (não inventa nem expõe dados bancários ausentes).
-- Período inicial de 30 dias e estrutura visual para futura cobrança pós-paga.
+- Páginas informativas de expansão, parceiros e pagamentos.
+- `robots.txt`, `sitemap.xml` e endpoint de verificação Google.
+
+## Configuração do Render
+Segue `GUIA_RENDER.md`. Para produção, as variáveis essenciais são `SECRET_KEY` e `DATABASE_URL`. `COOKIE_SECURE=1` e `PYTHON_VERSION=3.12.6` são recomendadas. `PORT` e `RENDER` são fornecidas pelo Render. Não é necessária chave de IA no código atual.
 
 ## Executar localmente
-1. Instalar Python 3.11 ou superior.
-2. Criar ambiente virtual: `python -m venv .venv`
-3. Ativar o ambiente virtual.
-4. Instalar: `pip install -r requirements.txt`
-5. **Render (serviço já existente):** abre o serviço CotaFácil > Environment > Add Environment Variable. Cria `SECRET_KEY` com uma chave aleatória forte (não a publiques nem a partilhes), guarda e faz Manual Deploy. O `render.yaml` já contém `generateValue: true`, mas serviços criados manualmente podem precisar desta variável adicionada no painel ou de sincronização do Blueprint.
-6. Executar: `python app.py`
-7. Abrir `http://127.0.0.1:5000`.
+1. Instala Python 3.11 ou superior.
+2. Instala dependências: `pip install -r requirements.txt`.
+3. Executa `python app.py`.
+4. Abre `http://127.0.0.1:5000`.
 
-SQLite é usado localmente. Em produção, configurar `DATABASE_URL` para PostgreSQL.
+Se `DATABASE_URL` não estiver definida localmente, é usado SQLite local. No Render, PostgreSQL e uma `SECRET_KEY` persistente são obrigatórios.
 
-## Corrigir SECRET_KEY no Render
+## Testes
+Depois de instalar as dependências, executa:
 
-Se os logs mostrarem `Define SECRET_KEY nas variáveis de ambiente antes de iniciar em produção`, o serviço existente não recebeu a variável do Blueprint. No Render, abre o serviço **cotafacil** > **Environment** > **Add Environment Variable**; em Key escreve `SECRET_KEY` e em Value coloca uma chave aleatória forte e privada. Guarda e executa **Manual Deploy**. Não coloques a chave no GitHub nem a envies por mensagem. O `render.yaml` já define `generateValue: true` para novas criações via Blueprint; sincroniza o Blueprint se estiveres a gerir o serviço por esse método.
+```bash
+python -m unittest discover -s tests -v
+```
 
-## Publicar no Render
-O `render.yaml` descreve um serviço web e uma base de dados. Antes de publicar, rever os planos disponíveis e os respetivos custos/limites na conta Render. Não assumir que a infraestrutura será permanentemente gratuita.
+Os testes verificam páginas públicas e privadas, registo, login, logout, CSRF, calculadora, histórico e operações básicas de stock.
 
-## Google Search Console
-O projeto disponibiliza o ficheiro antigo em `/google4a5cd989738543d6.html`. O token foi recuperado de um projeto anterior. **Só verificará CotaFácil se esse token tiver sido emitido para a propriedade Google correspondente ao domínio usado pelo CotaFácil.** Para um domínio diferente, gerar um novo ficheiro HTML na própria propriedade do Search Console e substituir o token/ficheiro.
-
-## Importante antes de lançar
-- O período de 30 dias é registado na conta; a página de pagamentos apresenta o número Unitel Money inicial e indica BAI como opção, mas não processa nem confirma pagamentos.
-- Implementar um fluxo de cobrança pós-paga, avisos, prazo de regularização, suspensão e reativação antes de cobrar clientes.
-- Confirmar taxas aduaneiras e câmbio com fontes oficiais; os cálculos atuais usam valores introduzidos pelo próprio utilizador.
-- A área de parceiros está em modo de apresentação: não há empresas inventadas nem patrocínios ativos.
-- A expansão internacional é apenas planeada; Angola é o único mercado ativo apresentado.
-- Configurar domínio e HTTPS; confirmar que o token Google corresponde ao domínio final.
-- Rever segurança, backups, privacidade e termos legais antes de aceitar utilizadores reais.
-- Fazer testes reais de criação de conta, login, cálculos, stock e persistência PostgreSQL no Render.
-- Não anunciar cobrança automática: o sistema ainda não processa pagamentos nem suspende contas por falta de pagamento.
-
-
-## Diagnóstico do Render (antes de publicar)
-- Abre `https://TEU-SITE.onrender.com/saude`. O resultado `{"status":"ok","database":"ok"}` confirma que a aplicação e a base de dados respondem.
-- Se aparecer `degraded`, verifica Render > Environment > `DATABASE_URL` e a disponibilidade da base PostgreSQL.
-- Se aparecer aviso de SQLite temporário, o serviço está apenas em modo de diagnóstico: os dados podem desaparecer num reinício/deploy. Não aceites registos reais até ligares PostgreSQL.
-- Configura `SECRET_KEY` como variável privada e persistente em Render > Environment. A chave temporária serve apenas para impedir que a aplicação encerre durante diagnóstico; sessões podem terminar após reinício.
-- O campo BAI usa `BAI_PAYMENT_DETAILS`. Só preencher com dados bancários confirmados pelo titular da conta.
-- O ficheiro Google antigo foi incluído, mas só verifica a propriedade Search Console para a qual o Google emitiu esse token. Se o domínio CotaFácil for outra propriedade, gera um token novo no Search Console.
-- A cobrança pós-paga, confirmação automática de transferências e suspensão/reativação ainda não estão implementadas.
+## Limitações importantes antes de aceitar dados de clientes
+- `db.create_all()` cria tabelas ausentes, mas não substitui migrações para alterar tabelas existentes.
+- Não há recuperação de palavra-passe, verificação de email nem limitação de tentativas de login.
+- A cobrança, confirmação de pagamentos, suspensão e reativação de contas ainda não estão automatizadas.
+- O mapa é ilustrativo; não é um mapa operacional de clientes ou fornecedores.
+- A área de parceiros é informativa e ainda não apresenta parceiros verificados.
+- Faz backup e testa a recuperação da base de dados antes de guardar dados comerciais importantes.
