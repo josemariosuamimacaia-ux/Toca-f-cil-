@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Histórico — CotaFácil{% endblock %}
+{% block content %}
+<div class="page-head"><div><span class="eyebrow">REGISTOS</span><h1>Histórico de simulações</h1><p>Os cálculos guardados na tua conta.</p></div><a class="btn" href="{{ url_for('calculator') }}">+ Nova simulação</a></div>
+<section class="panel">{% if simulations %}<div class="table-wrap"><table><thead><tr><th>Data</th><th>Produto</th><th>Unidades</th><th>Custo total</th><th>Venda total</th><th>Lucro estimado</th></tr></thead><tbody>{% for s in simulations %}<tr><td>{{ s.created_at.strftime('%d/%m/%Y') }}</td><td>{{ s.product }}</td><td>{{ s.quantity }}</td><td>{{ s.total_cost_kz|kz }} Kz</td><td>{{ s.revenue_kz|kz }} Kz</td><td class="{{ 'positive' if s.estimated_profit_kz >= 0 else 'negative' }}">{{ s.estimated_profit_kz|kz }} Kz</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty"><b>Sem registos por enquanto.</b><p>As tuas próximas simulações aparecerão aqui.</p></div>{% endif %}</section>
+{% endblock %}
