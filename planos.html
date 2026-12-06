@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Pacotes e preços — CotaFácil{% endblock %}
+{% block content %}
+<div class="page-head"><div><span class="eyebrow">PACOTES</span><h1>Escolhe o teu pacote</h1><p>Preços em Kz, por mês. Começas com {{ TESTE_DIAS }} dias de teste grátis.</p></div></div>
+{% if pl %}<div class="notice"><b>Pacote atual: {{ pl.nome }}</b><p>{% if pl.ativo %}Válido até {{ pl.ate.strftime('%d/%m/%Y') }} ({{ pl.dias }} dias).{% else %}Expirado. Escolhe um pacote para voltar a guardar simulações e stock.{% endif %}</p></div>{% endif %}
+<div class="feature-grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">{% for k,p in PLANOS.items() %}<article class="feature-card"><h3>{{ p.nome }}</h3><p style="font-size:26px;font-weight:800;margin:4px 0">{{ p.preco|kzi }}<small>/mês</small></p><p><small>{{ p.para }}</small></p>
+<p>✓ {{ (p.sim ~ ' simulações guardadas/mês') if p.sim else 'Simulações ilimitadas' }}<br>✓ {{ (p.stock ~ ' produtos em stock') if p.stock else 'Stock ilimitado' }}<br>✓ Histórico: {{ (p.hist ~ (' mês' if p.hist==1 else ' meses')) if p.hist else 'completo' }}<br>{{ '✓ Exportar CSV' if p.csv else '✗ Sem exportar CSV' }}</p>
+{% if current_user.is_authenticated %}<form method="post" action="{{ url_for('payments') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="novo"><input type="hidden" name="plano" value="{{ k }}">
+<label>Duração<select name="meses"><option value="1">1 mês - {{ valor(k,1)|kzi }}</option><option value="3">3 meses - {{ valor(k,3)|kzi }} (-10%)</option></select></label><button class="btn full" type="submit">Escolher {{ p.nome }}</button></form>
+{% else %}<a class="btn full" href="{{ url_for('register') }}">Começar grátis</a>{% endif %}</article>{% endfor %}</div>
+<div class="notice payment-notice"><b>Como funciona</b><p>O cálculo da calculadora é sempre grátis; o pacote serve para <b>guardar</b> simulações e stock. Quando tocas em "Já paguei", o pacote é liberado logo e nós confirmamos o pagamento depois. Cada pacote é para uma conta. Contas que nunca pagaram e ficam expiradas há mais de 90 dias são apagadas.</p></div>
+{% endblock %}

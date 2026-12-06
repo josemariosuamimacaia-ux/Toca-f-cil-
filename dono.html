@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Dono — CotaFácil{% endblock %}
+{% block content %}
+<div class="page-head"><div><span class="eyebrow">DONO</span><h1>Pagamentos por verificar</h1></div></div>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Pacote</th><th>Valor</th><th>Ref.</th><th></th></tr></thead><tbody>
+{% for p in pend %}<tr><td>{{ users[p.user_id].name }}<br><small>{{ users[p.user_id].email }}</small></td><td>{{ PLANOS[p.plano].nome }} · {{ p.meses }} m<br><small>{{ {'verificar':'liberado, por verificar','aguarda':'a aguardar','pendente':'sem aviso de pagamento'}[p.estado] }}</small></td><td>{{ p.valor|kzi }}</td><td>{{ p.ref or '-' }}</td>
+<td><form method="post" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="acao" value="confirmar"><button class="btn btn-small" type="submit">Confirmar pago</button></form>
+<form method="post" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="acao" value="recusar"><button class="btn btn-ghost btn-small" type="submit">Não pago, bloquear</button></form></td></tr>
+{% else %}<tr><td colspan="5">Nenhum pedido pendente.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h2>Contas</h2><div class="table-wrap"><table><thead><tr><th>Conta</th><th>Pacote</th><th>Válido até</th></tr></thead><tbody>
+{% for u, i in contas %}<tr><td>{{ u.name }}<br><small>{{ u.email }}</small></td><td>{{ i.nome }}</td><td>{{ i.ate.strftime('%d/%m/%Y') }}{% if not i.ativo %} <b>expirado</b>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

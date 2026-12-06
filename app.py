@@ -1,4 +1,6 @@
 import os
+import csv
+import io
 import secrets
 import logging
 from datetime import datetime, timedelta, date
@@ -12,6 +14,9 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+import pacotes
+from pacotes import PLANOS, TESTE_DIAS, valor
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Estrutura plana: todos os ficheiros ficam na raiz do repositório (sem pastas).
 app = Flask(__name__, template_folder=BASE_DIR, static_folder=None)
@@ -24,31 +29,27 @@ def static_files(filename):
     return send_from_directory(BASE_DIR, "style.css", max_age=3600)
 
 # Canais de pagamento: o número móvel foi indicado pelo responsável do projeto.
+DONO = os.environ.get("DONO_EMAIL", "").strip().lower()
+WHATSAPP = os.environ.get("WHATSAPP", "").strip()
 UNITEL_MONEY_NUMBER = os.environ.get("UNITEL_MONEY_NUMBER", "947 463 471")
 BAI_PAYMENT_DETAILS = os.environ.get("BAI_PAYMENT_DETAILS", "")
 
 # Em produção, PostgreSQL e uma chave persistente são obrigatórios.
 # Localmente, SQLite continua disponível para desenvolvimento.
 is_render = bool(os.environ.get("RENDER"))
-raw_database_url = os.environ.get("DATABASE_URL", "").strip()
+raw_database_url = (os.environ.get("DATABASE_URL") or os.environ.get("NEON_DATABASE_URL") or "").strip()
 if raw_database_url:
     database_url = raw_database_url
     if database_url.startswith("postgres://"):
         database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
     elif database_url.startswith("postgresql://"):
         database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-elif is_render:
-    raise RuntimeError(
-        "DATABASE_URL não configurada. Liga uma base PostgreSQL existente ao serviço CotaFácil no Render."
-    )
 else:
     database_url = "sqlite:///cotafacil.db"
+    if is_render:
+        logging.getLogger(__name__).error("DATABASE_URL não configurada: a usar SQLite temporário (os dados perdem-se a cada deploy).")
 
 secret_key = os.environ.get("SECRET_KEY", "").strip()
-if not secret_key and is_render:
-    raise RuntimeError(
-        "SECRET_KEY não configurada. Define uma chave privada e persistente em Render > Environment."
-    )
 if not secret_key:
     # Apenas para desenvolvimento local; nunca é usado no Render.
     secret_key = secrets.token_urlsafe(48)
@@ -77,9 +78,23 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     trial_started_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    plano = db.Column(db.String(20))
+    plano_ate = db.Column(db.DateTime)
     @property
     def trial_end(self):
         return self.trial_started_at + timedelta(days=30)
+
+class Pagamento(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    plano = db.Column(db.String(20), nullable=False)
+    meses = db.Column(db.Integer, nullable=False)
+    valor = db.Column(db.Integer, nullable=False)
+    estado = db.Column(db.String(20), default="pendente", nullable=False)
+    criado = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    ref = db.Column(db.String(60))
+    prev_plano = db.Column(db.String(20))
+    prev_ate = db.Column(db.DateTime)
 
 class Simulation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -135,7 +150,55 @@ def kz(value):
 
 @app.context_processor
 def inject_globals():
-    return {"today": date.today()}
+    pl = plano_user(current_user) if current_user.is_authenticated else None
+    return {"today": date.today(), "pl": pl, "dono": is_dono(), "PLANOS": PLANOS, "valor": valor, "TESTE_DIAS": TESTE_DIAS}
+
+@app.template_filter("kzi")
+def kzi(value):
+    return f"{int(value):,}".replace(",", " ") + " Kz"
+
+def plano_user(u):
+    return pacotes.info(u.plano, u.plano_ate, u.trial_end, datetime.utcnow())
+
+def is_dono():
+    return bool(DONO and current_user.is_authenticated and (current_user.email or "").lower() == DONO)
+
+def inicio_mes():
+    return datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+def uso_atual(u):
+    sims = [x for x in Simulation.query.filter_by(user_id=u.id).all() if x.created_at >= inicio_mes()]
+    return {"sim": len(sims), "stock": StockItem.query.filter_by(user_id=u.id).count()}
+
+def estender(u, k, meses):
+    """Dá o pacote k por meses*30 dias a partir do fim atual. Devolve (pacote_antes, validade_antes)."""
+    antes = (u.plano, u.plano_ate)
+    u.plano = k
+    u.plano_ate = pacotes.estender(u.plano_ate or u.trial_end, meses, datetime.utcnow())
+    return antes
+
+_limpeza = [None]
+@app.before_request
+def limpeza_diaria():
+    """Uma vez por dia apaga os dados de contas que nunca pagaram e expiraram há mais de 90 dias."""
+    if _limpeza[0] == date.today():
+        return
+    _limpeza[0] = date.today()
+    try:
+        agora = datetime.utcnow()
+        for u in User.query.all():
+            ate = u.plano_ate or u.trial_end
+            pags = Pagamento.query.filter_by(user_id=u.id).all()
+            pagou = any(p.estado in ("ativo", "verificar") for p in pags)
+            if pacotes.deve_apagar(ate, agora, pagou, bool(DONO and (u.email or "").lower() == DONO)):
+                for m in (Simulation, StockItem, Pagamento):
+                    for x in m.query.filter_by(user_id=u.id).all():
+                        db.session.delete(x)
+                db.session.delete(u)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Limpeza diária falhou.")
 
 @app.route("/google4a5cd989738543d6.html", methods=["GET"])
 def google_site_verification():
@@ -159,7 +222,7 @@ def health_check():
 
 @app.route("/robots.txt")
 def robots_txt():
-    response = make_response("User-agent: *\nAllow: /\nDisallow: /painel\nDisallow: /calculadora\nDisallow: /historico\nDisallow: /stock\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200)
+    response = make_response("User-agent: *\nAllow: /\nDisallow: /painel\nDisallow: /calculadora\nDisallow: /historico\nDisallow: /stock\nDisallow: /pagamentos\nDisallow: /dono\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200)
     response.headers["Content-Type"] = "text/plain; charset=utf-8"
     return response
 
@@ -169,6 +232,7 @@ def sitemap_xml():
     xml = ('<?xml version="1.0" encoding="UTF-8"?>'
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
            f'<url><loc>{root}/</loc></url>'
+           f'<url><loc>{root}/planos</loc></url>'
            f'<url><loc>{root}/registar</loc></url>'
            f'<url><loc>{root}/entrar</loc></url>'
            '</urlset>')
@@ -193,11 +257,11 @@ def register():
         elif User.query.filter_by(email=email).first():
             flash("Este email já está registado.", "warning")
         else:
-            user = User(name=name, email=email, password_hash=generate_password_hash(password))
+            user = User(name=name, email=email, password_hash=generate_password_hash(password), plano_ate=datetime.utcnow() + timedelta(days=TESTE_DIAS))
             db.session.add(user)
             db.session.commit()
             login_user(user)
-            flash("Conta criada. Tens 30 dias de utilização antes do primeiro acerto.", "success")
+            flash(f"Conta criada. Tens {TESTE_DIAS} dias de teste grátis.", "success")
             return redirect(url_for("dashboard"))
     return render_template("auth.html", mode="register")
 
@@ -228,7 +292,7 @@ def dashboard():
     total_simulations = Simulation.query.filter_by(user_id=current_user.id).count()
     days_left = max(0, (current_user.trial_end.date() - date.today()).days)
     return render_template("dashboard.html", simulations=simulations, stock=stock,
-                           total_stock=total_stock, total_simulations=total_simulations, days_left=days_left)
+                           total_stock=total_stock, total_simulations=total_simulations, days_left=days_left, uso=uso_atual(current_user))
 
 def parse_money(field, label):
     raw = request.form.get(field, "0").strip().replace(" ", "").replace(",", ".")
@@ -261,12 +325,16 @@ def calculator():
             margin = (profit / revenue * 100) if revenue else Decimal("0")
             result = {"product": product, "quantity": quantity, "total": total, "unit": unit,
                       "revenue": revenue, "profit": profit, "margin": margin}
-            sim = Simulation(user_id=current_user.id, product=product, quantity=quantity,
-                purchase_total_kz=purchase, freight_kz=freight, other_costs_kz=other,
-                selling_price_unit_kz=selling, total_cost_kz=total, unit_cost_kz=unit,
-                revenue_kz=revenue, estimated_profit_kz=profit)
-            db.session.add(sim)
-            db.session.commit()
+            motivo = pacotes.motivo_sim(plano_user(current_user), uso_atual(current_user)["sim"])
+            if motivo:
+                flash(motivo, "warning")
+            else:
+                sim = Simulation(user_id=current_user.id, product=product, quantity=quantity,
+                    purchase_total_kz=purchase, freight_kz=freight, other_costs_kz=other,
+                    selling_price_unit_kz=selling, total_cost_kz=total, unit_cost_kz=unit,
+                    revenue_kz=revenue, estimated_profit_kz=profit)
+                db.session.add(sim)
+                db.session.commit()
         except (ValueError, InvalidOperation) as exc:
             db.session.rollback()
             flash(str(exc), "danger")
@@ -276,7 +344,49 @@ def calculator():
 @login_required
 def history():
     simulations = Simulation.query.filter_by(user_id=current_user.id).order_by(Simulation.created_at.desc()).all()
-    return render_template("history.html", simulations=simulations)
+    corte = pacotes.corte_historico(plano_user(current_user), datetime.utcnow())
+    if corte:
+        simulations = [x for x in simulations if x.created_at >= corte]
+    return render_template("history.html", simulations=simulations, hist_meses=plano_user(current_user)["cfg"]["hist"])
+
+def csv_resposta(nome, linhas):
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=";")
+    for l in linhas:
+        w.writerow(l)
+    r = make_response("\ufeff" + out.getvalue())
+    r.headers["Content-Type"] = "text/csv; charset=utf-8"
+    r.headers["Content-Disposition"] = f"attachment; filename={nome}"
+    return r
+
+def csv_permitido():
+    pl = plano_user(current_user)
+    if pl["ativo"] and pl["cfg"]["csv"]:
+        return True
+    flash("Exportar CSV está disponível a partir do pacote Max.", "warning")
+    return False
+
+@app.route("/historico.csv")
+@login_required
+def history_csv():
+    if not csv_permitido():
+        return redirect(url_for("payments"))
+    sims = Simulation.query.filter_by(user_id=current_user.id).order_by(Simulation.created_at.desc()).all()
+    corte = pacotes.corte_historico(plano_user(current_user), datetime.utcnow())
+    linhas = [["Data", "Produto", "Unidades", "Custo total (Kz)", "Venda total (Kz)", "Lucro estimado (Kz)"]]
+    linhas += [[x.created_at.strftime("%d/%m/%Y"), x.product, x.quantity, str(x.total_cost_kz), str(x.revenue_kz), str(x.estimated_profit_kz)]
+               for x in sims if not corte or x.created_at >= corte]
+    return csv_resposta("cotafacil-historico.csv", linhas)
+
+@app.route("/stock.csv")
+@login_required
+def stock_csv():
+    if not csv_permitido():
+        return redirect(url_for("payments"))
+    items = StockItem.query.filter_by(user_id=current_user.id).order_by(StockItem.created_at.desc()).all()
+    linhas = [["Produto", "Quantidade", "Custo unitário (Kz)", "Valor total (Kz)"]]
+    linhas += [[i.product, i.quantity, str(i.unit_cost_kz), str(i.total_value)] for i in items]
+    return csv_resposta("cotafacil-stock.csv", linhas)
 
 @app.route("/stock", methods=["GET", "POST"])
 @login_required
@@ -288,6 +398,9 @@ def stock_page():
             unit_cost = parse_money("unit_cost", "custo unitário")
             if not product or len(product) > 140 or quantity <= 0 or quantity > 10000000 or unit_cost <= 0:
                 raise ValueError("Indica o produto, quantidade e custo unitário válidos.")
+            motivo = pacotes.motivo_stock(plano_user(current_user), StockItem.query.filter_by(user_id=current_user.id).count())
+            if motivo:
+                raise ValueError(motivo)
             db.session.add(StockItem(user_id=current_user.id, product=product, quantity=quantity, unit_cost_kz=unit_cost))
             db.session.commit()
             flash("Produto adicionado ao stock.", "success")
@@ -296,7 +409,7 @@ def stock_page():
             db.session.rollback()
             flash(str(exc), "danger")
     items = StockItem.query.filter_by(user_id=current_user.id).order_by(StockItem.created_at.desc()).all()
-    return render_template("stock.html", items=items)
+    return render_template("stock.html", items=items, uso=uso_atual(current_user))
 
 @app.route("/stock/<int:item_id>/eliminar", methods=["POST"])
 @login_required
@@ -317,10 +430,72 @@ def map_page():
 def partners():
     return render_template("partners.html")
 
-@app.route("/pagamentos")
+@app.route("/planos")
+def planos():
+    return render_template("planos.html")
+
+@app.route("/pagamentos", methods=["GET", "POST"])
 @login_required
 def payments():
-    return render_template("payments.html", unitel_money_number=UNITEL_MONEY_NUMBER, bai_payment_details=BAI_PAYMENT_DETAILS)
+    uid = current_user.id
+    if request.method == "POST":
+        a, f = request.form.get("acao"), request.form
+        pend = [p for p in Pagamento.query.filter_by(user_id=uid).order_by(Pagamento.id.desc()).all() if p.estado == "pendente"]
+        if a == "novo" and f.get("plano") in PLANOS and f.get("meses") in ("1", "3"):
+            for x in pend:
+                db.session.delete(x)
+            k, m = f.get("plano"), int(f.get("meses"))
+            db.session.add(Pagamento(user_id=uid, plano=k, meses=m, valor=valor(k, m)))
+            db.session.commit()
+        elif a == "paguei" and pend:
+            p, ref = pend[0], f.get("ref", "").strip()[:60]
+            if any(x.estado == "recusado" for x in Pagamento.query.filter_by(user_id=uid).all()):
+                p.estado, p.ref = "aguarda", ref
+                flash("Recebemos o teu aviso. Como houve um pagamento não confirmado antes, o pacote só será ativado depois de verificarmos.", "warning")
+            else:
+                u = db.session.get(User, uid)
+                p.prev_plano, p.prev_ate = estender(u, p.plano, p.meses)
+                p.estado, p.ref = "verificar", ref
+                flash("O pagamento ainda não foi verificado, mas já liberámos o teu pacote. Se não for confirmado, o acesso será bloqueado.", "success")
+            db.session.commit()
+        elif a == "cancelar":
+            for x in pend:
+                db.session.delete(x)
+            db.session.commit()
+        return redirect(url_for("payments"))
+    todos = Pagamento.query.filter_by(user_id=uid).order_by(Pagamento.id.desc()).all()
+    pend = next((p for p in todos if p.estado == "pendente"), None)
+    hist = [p for p in todos if p.estado != "pendente"][:10]
+    return render_template("payments.html", pend=pend, hist=hist, whatsapp=WHATSAPP,
+                           unitel_money_number=UNITEL_MONEY_NUMBER, bai_payment_details=BAI_PAYMENT_DETAILS)
+
+@app.route("/dono", methods=["GET", "POST"])
+@login_required
+def dono_painel():
+    if not is_dono():
+        abort(404)
+    if request.method == "POST":
+        pid, acao = request.form.get("id", ""), request.form.get("acao")
+        p = db.session.get(Pagamento, int(pid)) if pid.isdigit() else None
+        if p and p.estado in ("pendente", "aguarda", "verificar"):
+            u = db.session.get(User, p.user_id)
+            if acao == "confirmar":
+                if p.estado != "verificar":
+                    estender(u, p.plano, p.meses)
+                p.estado = "ativo"
+                flash("Pagamento confirmado.", "success")
+            elif acao == "recusar":
+                if p.estado == "verificar":
+                    u.plano, u.plano_ate = p.prev_plano, p.prev_ate
+                p.estado = "recusado"
+                flash("Marcado como não pago. O acesso foi bloqueado.", "warning")
+            db.session.commit()
+        return redirect(url_for("dono_painel"))
+    users = {u.id: u for u in User.query.all()}
+    ordem = {"verificar": 0, "aguarda": 1, "pendente": 2}
+    pend = sorted([p for p in Pagamento.query.all() if p.estado in ordem], key=lambda p: (ordem[p.estado], p.id))
+    contas = [(u, plano_user(u)) for u in sorted(users.values(), key=lambda u: u.id, reverse=True)[:100]]
+    return render_template("dono.html", pend=pend, users=users, contas=contas)
 
 @app.errorhandler(404)
 def not_found(error):
@@ -343,6 +518,12 @@ def internal_error(error):
 with app.app_context():
     try:
         db.create_all()
+        for col in ("plano VARCHAR(20)", "plano_ate TIMESTAMP"):
+            try:
+                db.session.execute(text('ALTER TABLE "user" ADD COLUMN ' + col))
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
         app.logger.info("CotaFácil: tabelas verificadas/criadas. Nota: create_all não substitui migrações de esquema.")
     except SQLAlchemyError:
         db.session.rollback()

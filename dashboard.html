@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}Painel — CotaFácil{% endblock %}
 {% block content %}
 <div class="page-head"><div><span class="eyebrow">VISÃO GERAL</span><h1>Olá, {{ current_user.name.split(' ')[0] }}.</h1><p>Vamos manter as decisões do teu negócio sob controlo.</p></div><a class="btn" href="{{ url_for('calculator') }}">+ Nova simulação</a></div>
-<div class="trial-banner"><span class="trial-symbol">◷</span><div><b>O teu período de 30 dias está em curso</b><small>{{ days_left }} dias restantes até ao fecho do primeiro período. A cobrança pós-paga ainda não está ligada nesta versão.</small></div></div>
+<div class="trial-banner"><span class="trial-symbol">◷</span><div><b>{% if pl.ativo %}Pacote {{ pl.nome }}: {{ pl.dias }} dias restantes{% else %}O teu plano expirou{% endif %}</b><small>Simulações este mês: {{ uso.sim }}/{{ pl.cfg.sim or "∞" }} · Produtos em stock: {{ uso.stock }}/{{ pl.cfg.stock or "∞" }} · <a href="{{ url_for('payments') }}">Ver pacotes</a></small></div></div>
 <div class="stats-grid">
  <div class="stat-card"><span>Simulações guardadas</span><strong>{{ total_simulations }}</strong><small>Histórico da tua conta</small></div>
  <div class="stat-card"><span>Produtos em stock</span><strong>{{ stock|length }}</strong><small>Registos atuais</small></div>

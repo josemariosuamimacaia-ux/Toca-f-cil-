@@ -5,7 +5,7 @@
   <span class="eyebrow"><span class="dot"></span> PLANEAMENTO COMERCIAL PARA ANGOLA</span>
   <h1>Antes de importar,<br><em>faz as contas.</em></h1>
   <p>Calcula custos reais, acompanha o teu stock e toma decisões comerciais com mais confiança. Tudo num só lugar, pensado para comerciantes e revendedores.</p>
-  <div class="hero-actions"><a class="btn" href="{{ url_for('register') }}">Começar 30 dias</a><a class="btn btn-ghost" href="#features">Conhecer a plataforma</a></div>
+  <div class="hero-actions"><a class="btn" href="{{ url_for('register') }}">Começar {{ TESTE_DIAS }} dias grátis</a><a class="btn btn-ghost" href="#features">Conhecer a plataforma</a></div>
   <div class="trustline"><span>✓ Sem cartão para criar conta</span><span>✓ Valores em Kz</span></div>
  </div>
  <div class="hero-visual">
@@ -24,5 +24,6 @@
   <article class="feature-card"><span class="feature-icon">◎</span><h3>Expansão regional</h3><p>Conhece a presença atual em Angola e acompanha os mercados previstos para expansão.</p></article>
  </div>
 </section>
-<section class="cta-band"><div><span class="eyebrow">COMEÇA COM CLAREZA</span><h2>Trinta dias para conheceres<br>o CotaFácil.</h2><p>Cria a tua conta e começa a organizar os teus cálculos.</p></div><a class="btn btn-light" href="{{ url_for('register') }}">Criar conta gratuita</a></section>
+<section class="feature-section"><div class="section-heading"><span class="eyebrow">PACOTES</span><h2>Preços simples, em Kz.</h2></div><div class="feature-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">{% for k,p in PLANOS.items() %}<article class="feature-card"><h3>{{ p.nome }}</h3><p style="font-size:24px;font-weight:800;margin:4px 0">{{ p.preco|kzi }}<small>/mês</small></p><p>{{ p.para }}</p></article>{% endfor %}</div><p style="text-align:center"><a href="{{ url_for('planos') }}">Ver o que inclui cada pacote →</a></p></section>
+<section class="cta-band"><div><span class="eyebrow">COMEÇA COM CLAREZA</span><h2>{{ TESTE_DIAS }} dias grátis para conheceres<br>o CotaFácil.</h2><p>Cria a tua conta e começa a organizar os teus cálculos.</p></div><a class="btn btn-light" href="{{ url_for('register') }}">Criar conta gratuita</a></section>
 {% endblock %}
