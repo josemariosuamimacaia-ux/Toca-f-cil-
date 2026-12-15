@@ -3,23 +3,26 @@ import csv
 import io
 import secrets
 import logging
+import time
 from datetime import datetime, timedelta, date
 from decimal import Decimal, InvalidOperation
 
 from flask import Flask, abort, send_from_directory, render_template, request, redirect, url_for, flash, make_response, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
-from flask_wtf.csrf import CSRFProtect
+from flask_wtf.csrf import CSRFProtect, CSRFError
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 import pacotes
-from pacotes import PLANOS, TESTE_DIAS, valor
+from pacotes import PLANOS, TESTE_DIAS, MAX_POR_VERIFICAR, valor
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Estrutura plana: todos os ficheiros ficam na raiz do repositório (sem pastas).
 app = Flask(__name__, template_folder=BASE_DIR, static_folder=None)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)  # Render: https correto no sitemap e no robots.txt
 
 @app.route("/static/<path:filename>", endpoint="static")
 def static_files(filename):
@@ -57,11 +60,18 @@ if not secret_key:
 app.config["SECRET_KEY"] = secret_key
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+if database_url.startswith("postgresql"):
+    # sem isto, uma base de dados parada deixa cada pedido pendurado até o Render dar 502
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"]["connect_args"] = {"connect_timeout": 8}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1" if os.environ.get("RENDER") else "0") == "1"
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
+app.config["REMEMBER_COOKIE_DURATION"] = timedelta(days=30)
+app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+app.config["REMEMBER_COOKIE_SECURE"] = app.config["SESSION_COOKIE_SECURE"]
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
 db = SQLAlchemy(app)
@@ -137,6 +147,8 @@ def security_headers(response):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if current_user.is_authenticated:  # dados da conta não ficam guardados no telemóvel
+        response.headers["Cache-Control"] = "private, no-store"
     if request.is_secure or app.config["SESSION_COOKIE_SECURE"]:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
@@ -151,7 +163,7 @@ def kz(value):
 @app.context_processor
 def inject_globals():
     pl = plano_user(current_user) if current_user.is_authenticated else None
-    return {"today": date.today(), "pl": pl, "dono": is_dono(), "PLANOS": PLANOS, "valor": valor, "TESTE_DIAS": TESTE_DIAS}
+    return {"today": date.today(), "pl": pl, "dono": is_dono(), "PLANOS": PLANOS, "valor": valor, "TESTE_DIAS": TESTE_DIAS, "whatsapp": WHATSAPP}
 
 @app.template_filter("kzi")
 def kzi(value):
@@ -167,8 +179,8 @@ def inicio_mes():
     return datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 def uso_atual(u):
-    sims = [x for x in Simulation.query.filter_by(user_id=u.id).all() if x.created_at >= inicio_mes()]
-    return {"sim": len(sims), "stock": StockItem.query.filter_by(user_id=u.id).count()}
+    sims = Simulation.query.filter(Simulation.user_id == u.id, Simulation.created_at >= inicio_mes()).count()
+    return {"sim": sims, "stock": StockItem.query.filter_by(user_id=u.id).count()}
 
 def estender(u, k, meses):
     """Dá o pacote k por meses*30 dias a partir do fim atual. Devolve (pacote_antes, validade_antes)."""
@@ -177,11 +189,13 @@ def estender(u, k, meses):
     u.plano_ate = pacotes.estender(u.plano_ate or u.trial_end, meses, datetime.utcnow())
     return antes
 
+# Estas páginas nunca tocam na base de dados: o Google e o serviço de "acordar" têm de receber resposta sempre.
+RAPIDAS = {"robots_txt", "sitemap_xml", "ping", "favicon", "favicon_ico", "google_site_verification", "health_check", "static"}
 _limpeza = [None]
 @app.before_request
 def limpeza_diaria():
     """Uma vez por dia apaga os dados de contas que nunca pagaram e expiraram há mais de 90 dias."""
-    if _limpeza[0] == date.today():
+    if request.endpoint in RAPIDAS or _limpeza[0] == date.today():
         return
     _limpeza[0] = date.today()
     try:
@@ -209,6 +223,29 @@ def google_site_verification():
     response.headers["Cache-Control"] = "public, max-age=300"
     return response
 
+@app.route("/ping")
+def ping():
+    return make_response("ok", 200, {"Content-Type": "text/plain; charset=utf-8"})  # sem base de dados: serve para o serviço de "acordar" (UptimeRobot)
+
+FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1d1a16"/>'
+           '<path d="M14 18h24l14 14-14 14H14z" fill="#ffd84d"/><circle cx="23" cy="32" r="4" fill="#1d1a16"/>'
+           '<path d="M33 24l8 8-8 8" fill="none" stroke="#e4572e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+@app.route("/favicon.svg")
+def favicon():
+    return make_response(FAVICON, 200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400"})
+
+@app.route("/favicon.ico")
+def favicon_ico():
+    return redirect(url_for("favicon"), code=301)
+
+@app.route("/privacidade")
+def privacidade():
+    return render_template("legal.html", tipo="privacidade", whatsapp=WHATSAPP)
+
+@app.route("/termos")
+def termos():
+    return render_template("legal.html", tipo="termos", whatsapp=WHATSAPP)
+
 @app.route("/saude")
 def health_check():
     """Diagnóstico público sem expor URLs, credenciais ou dados dos utilizadores."""
@@ -222,7 +259,7 @@ def health_check():
 
 @app.route("/robots.txt")
 def robots_txt():
-    response = make_response("User-agent: *\nAllow: /\nDisallow: /painel\nDisallow: /calculadora\nDisallow: /historico\nDisallow: /stock\nDisallow: /pagamentos\nDisallow: /dono\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200)
+    response = make_response("User-agent: *\nAllow: /\nDisallow: /painel\nDisallow: /calculadora\nDisallow: /historico\nDisallow: /stock\nDisallow: /pagamentos\nDisallow: /dono\nDisallow: /conta\nDisallow: /mapa\nDisallow: /parceiros\nSitemap: " + request.url_root.rstrip("/") + "/sitemap.xml\n", 200)
     response.headers["Content-Type"] = "text/plain; charset=utf-8"
     return response
 
@@ -233,8 +270,8 @@ def sitemap_xml():
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
            f'<url><loc>{root}/</loc></url>'
            f'<url><loc>{root}/planos</loc></url>'
-           f'<url><loc>{root}/registar</loc></url>'
-           f'<url><loc>{root}/entrar</loc></url>'
+           f'<url><loc>{root}/privacidade</loc></url>'
+           f'<url><loc>{root}/termos</loc></url>'
            '</urlset>')
     response = make_response(xml, 200)
     response.headers["Content-Type"] = "application/xml; charset=utf-8"
@@ -245,6 +282,17 @@ def index():
     if current_user.is_authenticated:
         return redirect(url_for("dashboard"))
     return render_template("landing.html")
+
+FALHAS = {}
+def bloqueado(ip):
+    return len([t for t in FALHAS.get(ip, []) if t > time.time() - 600]) >= 8
+
+def falha(ip):
+    agora = time.time()
+    FALHAS[ip] = [t for t in FALHAS.get(ip, []) if t > agora - 600] + [agora]
+    if len(FALHAS) > 2000:
+        for k in [k for k, v in FALHAS.items() if not v or v[-1] < agora - 600]:
+            FALHAS.pop(k, None)
 
 @app.route("/registar", methods=["GET", "POST"])
 def register():
@@ -260,7 +308,7 @@ def register():
             user = User(name=name, email=email, password_hash=generate_password_hash(password), plano_ate=datetime.utcnow() + timedelta(days=TESTE_DIAS))
             db.session.add(user)
             db.session.commit()
-            login_user(user)
+            login_user(user, remember=True)
             flash(f"Conta criada. Tens {TESTE_DIAS} dias de teste grátis.", "success")
             return redirect(url_for("dashboard"))
     return render_template("auth.html", mode="register")
@@ -270,10 +318,16 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        ip = (request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0] or "").strip()
+        if bloqueado(ip):
+            flash("Demasiadas tentativas. Espera 10 minutos.", "danger")
+            return render_template("auth.html", mode="login")
         user = User.query.filter_by(email=email).first()
         if user and check_password_hash(user.password_hash, password):
-            login_user(user)
-            return redirect(url_for("dashboard"))
+            login_user(user, remember=True)
+            nxt = request.args.get("next", "")
+            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("dashboard"))
+        falha(ip)
         flash("Email ou palavra-passe incorretos.", "danger")
     return render_template("auth.html", mode="login")
 
@@ -290,9 +344,8 @@ def dashboard():
     stock = StockItem.query.filter_by(user_id=current_user.id).all()
     total_stock = sum((item.total_value for item in stock), Decimal("0"))
     total_simulations = Simulation.query.filter_by(user_id=current_user.id).count()
-    days_left = max(0, (current_user.trial_end.date() - date.today()).days)
     return render_template("dashboard.html", simulations=simulations, stock=stock,
-                           total_stock=total_stock, total_simulations=total_simulations, days_left=days_left, uso=uso_atual(current_user))
+                           total_stock=total_stock, total_simulations=total_simulations, uso=uso_atual(current_user))
 
 def parse_money(field, label):
     raw = request.form.get(field, "0").strip().replace(" ", "").replace(",", ".")
@@ -348,6 +401,15 @@ def history():
     if corte:
         simulations = [x for x in simulations if x.created_at >= corte]
     return render_template("history.html", simulations=simulations, hist_meses=plano_user(current_user)["cfg"]["hist"])
+
+@app.route("/historico/<int:sim_id>/eliminar", methods=["POST"])
+@login_required
+def delete_simulation(sim_id):
+    sim = Simulation.query.filter_by(id=sim_id, user_id=current_user.id).first_or_404()
+    db.session.delete(sim)
+    db.session.commit()
+    flash("Simulação removida do histórico.", "success")
+    return redirect(url_for("history"))
 
 def csv_resposta(nome, linhas):
     out = io.StringIO()
@@ -411,6 +473,22 @@ def stock_page():
     items = StockItem.query.filter_by(user_id=current_user.id).order_by(StockItem.created_at.desc()).all()
     return render_template("stock.html", items=items, uso=uso_atual(current_user))
 
+@app.route("/stock/<int:item_id>/quantidade", methods=["POST"])
+@login_required
+def update_stock(item_id):
+    item = StockItem.query.filter_by(id=item_id, user_id=current_user.id).first_or_404()
+    try:
+        qty = int(request.form.get("quantity", "-1"))
+        if qty < 0 or qty > 10000000:
+            raise ValueError
+    except ValueError:
+        flash("Indica uma quantidade válida (0 ou mais).", "danger")
+        return redirect(url_for("stock_page"))
+    item.quantity = qty
+    db.session.commit()
+    flash("Quantidade atualizada.", "success")
+    return redirect(url_for("stock_page"))
+
 @app.route("/stock/<int:item_id>/eliminar", methods=["POST"])
 @login_required
 def delete_stock(item_id):
@@ -434,6 +512,24 @@ def partners():
 def planos():
     return render_template("planos.html")
 
+@app.route("/conta", methods=["GET", "POST"])
+@login_required
+def conta():
+    if request.method == "POST":
+        f = request.form
+        if not check_password_hash(current_user.password_hash, f.get("atual", "")):
+            flash("A palavra-passe atual está incorreta.", "danger")
+        elif len(f.get("nova", "")) < 8 or len(f.get("nova", "")) > 128:
+            flash("A nova palavra-passe precisa de 8 a 128 caracteres.", "danger")
+        elif f.get("nova") != f.get("nova2"):
+            flash("As duas palavras-passe novas não são iguais.", "danger")
+        else:
+            current_user.password_hash = generate_password_hash(f.get("nova"))
+            db.session.commit()
+            flash("Palavra-passe alterada.", "success")
+        return redirect(url_for("conta"))
+    return render_template("conta.html")
+
 @app.route("/pagamentos", methods=["GET", "POST"])
 @login_required
 def payments():
@@ -452,6 +548,9 @@ def payments():
             if any(x.estado == "recusado" for x in Pagamento.query.filter_by(user_id=uid).all()):
                 p.estado, p.ref = "aguarda", ref
                 flash("Recebemos o teu aviso. Como houve um pagamento não confirmado antes, o pacote só será ativado depois de verificarmos.", "warning")
+            elif Pagamento.query.filter_by(user_id=uid, estado="verificar").count() >= MAX_POR_VERIFICAR:
+                p.estado, p.ref = "aguarda", ref
+                flash("Recebemos o teu aviso. Ainda estamos a verificar o pagamento anterior; este pacote será ativado assim que o confirmarmos.", "warning")
             else:
                 u = db.session.get(User, uid)
                 p.prev_plano, p.prev_ate = estender(u, p.plano, p.meses)
@@ -474,6 +573,18 @@ def payments():
 def dono_painel():
     if not is_dono():
         abort(404)
+    if request.method == "POST" and request.form.get("acao") == "repor":
+        # o cliente esqueceu a palavra-passe: gera uma temporária para lhe enviares (por WhatsApp, por exemplo)
+        email = request.form.get("email", "").strip().lower()
+        alvo = User.query.filter_by(email=email).first()
+        if alvo:
+            tmp = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(10))
+            alvo.password_hash = generate_password_hash(tmp)
+            db.session.commit()
+            flash(f"Palavra-passe temporária de {email}: {tmp}  (envia-a ao cliente; ele deve mudá-la em Conta)", "success")
+        else:
+            flash("Não existe nenhuma conta com esse email.", "warning")
+        return redirect(url_for("dono_painel"))
     if request.method == "POST":
         pid, acao = request.form.get("id", ""), request.form.get("acao")
         p = db.session.get(Pagamento, int(pid)) if pid.isdigit() else None
@@ -496,6 +607,10 @@ def dono_painel():
     pend = sorted([p for p in Pagamento.query.all() if p.estado in ordem], key=lambda p: (ordem[p.estado], p.id))
     contas = [(u, plano_user(u)) for u in sorted(users.values(), key=lambda u: u.id, reverse=True)[:100]]
     return render_template("dono.html", pend=pend, users=users, contas=contas)
+
+@app.errorhandler(CSRFError)
+def csrf_error(error):
+    return render_template("400.html"), 400
 
 @app.errorhandler(404)
 def not_found(error):

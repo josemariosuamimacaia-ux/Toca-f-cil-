@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 TESTE_DIAS = 14
+MAX_POR_VERIFICAR = 1  # pagamentos liberados e ainda por confirmar que um cliente pode ter ao mesmo tempo
 APAGAR_APOS_DIAS = 90  # contas que nunca pagaram e expiraram há mais de 90 dias são apagadas
 
 # 0 = sem limite

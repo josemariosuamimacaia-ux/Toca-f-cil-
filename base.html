@@ -1,31 +1,38 @@
 <!doctype html>
-<html lang="pt">
+<html lang="pt-AO">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="CotaFácil ajuda comerciantes e revendedores em Angola a estimar custos de importação, custo por unidade, lucro e stock."><meta name="robots" content="index,follow">
-  <title>{% block title %}CotaFácil{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}CotaFácil - calculadora de importação e stock para Angola{% endblock %}</title>
+<meta name="description" content="{% block desc %}CotaFácil ajuda comerciantes e revendedores em Angola a calcular o custo de importação, o custo por unidade, o lucro e a controlar o stock. Valores em Kz.{% endblock %}">
+<meta name="robots" content="{% if current_user.is_authenticated or noindex %}noindex,nofollow{% else %}index,follow,max-image-preview:large{% endif %}">
+<link rel="canonical" href="{{ request.url_root.rstrip('/') ~ request.path }}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="CotaFácil"><meta property="og:locale" content="pt_AO">
+<meta property="og:title" content="{{ self.title() }}"><meta property="og:description" content="{{ self.desc() }}"><meta property="og:url" content="{{ request.url_root.rstrip('/') ~ request.path }}">
+<meta name="theme-color" content="#f7f0e1"><link rel="icon" href="{{ url_for('favicon') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">{% block head %}{% endblock %}
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark">C</span><span>Cota<span class="brand-light">Fácil</span></span></a>
+{% set ep = request.endpoint %}
+<header class="topbar"><div class="topin">
+  <a class="brand" href="{{ url_for('index') }}" aria-label="CotaFácil, página inicial"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1a16"/><path d="M14 18h24l14 14-14 14H14z" fill="#ffd84d"/><circle cx="23" cy="32" r="4" fill="#1d1a16"/><path d="M33 24l8 8-8 8" fill="none" stroke="#e4572e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Cota<i>Fácil</i></span></a>
   {% if current_user.is_authenticated %}
-  <nav class="nav">
-    <a href="{{ url_for('dashboard') }}">Painel</a><a href="{{ url_for('calculator') }}">Calculadora</a>
-    <a href="{{ url_for('stock_page') }}">Stock</a><a href="{{ url_for('map_page') }}">Expansão</a>
-    <a href="{{ url_for('partners') }}">Parceiros</a><a href="{{ url_for('payments') }}">Pagamentos</a>{% if dono %}<a href="{{ url_for('dono_painel') }}">Dono</a>{% endif %}
+  <nav class="nav" aria-label="Menu principal">
+    <a class="{{ 'on' if ep=='dashboard' }}" href="{{ url_for('dashboard') }}">Painel</a><a class="{{ 'on' if ep=='calculator' }}" href="{{ url_for('calculator') }}">Calculadora</a>
+    <a class="{{ 'on' if ep=='stock_page' }}" href="{{ url_for('stock_page') }}">Stock</a><a class="{{ 'on' if ep=='history' }}" href="{{ url_for('history') }}">Histórico</a>
+    <a class="{{ 'on' if ep=='map_page' }}" href="{{ url_for('map_page') }}">Expansão</a><a class="{{ 'on' if ep=='partners' }}" href="{{ url_for('partners') }}">Parceiros</a>
+    <a class="{{ 'on' if ep in ('payments','planos') }}" href="{{ url_for('payments') }}">Pagamentos</a><a class="{{ 'on' if ep=='conta' }}" href="{{ url_for('conta') }}">Conta</a>{% if dono %}<a class="{{ 'on' if ep=='dono_painel' }}" href="{{ url_for('dono_painel') }}">Dono</a>{% endif %}
   </nav>
-  <div class="account"><span>{{ current_user.name }}</span><form method="post" action="{{ url_for('logout') }}" class="logout-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Sair</button></form></div>
+  <div class="account"><span>{{ current_user.name }}</span><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Sair</button></form></div>
   {% else %}
-  <div class="account"><a href="{{ url_for('planos') }}">Pacotes</a><a href="{{ url_for('login') }}">Entrar</a><a class="btn btn-small" href="{{ url_for('register') }}">Criar conta</a></div>
+  <nav class="nav" aria-label="Menu principal"><a class="{{ 'on' if ep=='planos' }}" href="{{ url_for('planos') }}">Pacotes</a><a class="{{ 'on' if ep=='login' }}" href="{{ url_for('login') }}">Entrar</a></nav>
+  <a class="btn btn-small" href="{{ url_for('register') }}">Criar conta</a>
   {% endif %}
-</header>
+</div></header>
 <main class="container">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}{% for category, message in messages %}<div class="alert {{ category }}">{{ message }}</div>{% endfor %}{% endif %}
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
-<footer class="footer"><span>© {{ today.year }} CotaFácil</span><span>Decisões comerciais com mais clareza.</span></footer>
+<footer class="footer"><span><b style="color:var(--tinta)">© {{ today.year }} CotaFácil</b> · Decisões comerciais com mais clareza.</span><span><a href="{{ url_for('planos') }}">Pacotes</a> · <a href="{{ url_for('privacidade') }}">Privacidade</a> · <a href="{{ url_for('termos') }}">Termos</a></span></footer>
 </body></html>

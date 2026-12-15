@@ -1,1 +1,2 @@
-{% extends "base.html" %}{% block content %}<div class="empty"><h1>Página não encontrada</h1><p>O endereço que procuras não existe.</p><a href="{{ url_for('index') }}">Voltar ao início</a></div>{% endblock %}
+{% extends "base.html" %}{% set noindex = true %}{% block title %}Página não encontrada - CotaFácil{% endblock %}
+{% block content %}<div class="panel empty" style="max-width:520px;margin:20px auto"><span>🧾</span><b>Página não encontrada</b><p>O endereço que procuras não existe.</p><a class="btn" href="{{ url_for('index') }}">Voltar ao início</a></div>{% endblock %}

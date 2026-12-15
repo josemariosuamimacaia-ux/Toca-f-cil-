@@ -1,18 +1,18 @@
-{% extends "base.html" %}{% block title %}Pagamentos — CotaFácil{% endblock %}
+{% extends "base.html" %}{% set noindex = true %}{% block title %}Pagamentos - CotaFácil{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="eyebrow">PACOTES E PAGAMENTO</span><h1>Pagamentos</h1><p>Pacote atual: <b>{{ pl.nome }}</b>{% if pl.ativo %} · válido até {{ pl.ate.strftime('%d/%m/%Y') }}{% else %} · expirado{% endif %}</p></div><a class="btn btn-ghost" href="{{ url_for('planos') }}">Ver pacotes</a></div>
+<div class="page-head"><div><span class="eyebrow">Pacotes e pagamento</span><h1>Pagamentos</h1><p>Pacote atual: <b>{{ pl.nome }}</b>{% if pl.ativo %} · válido até {{ pl.ate.strftime('%d/%m/%Y') }}{% else %} · <b class="negative">expirado</b>{% endif %}</p></div><a class="btn btn-ghost" href="{{ url_for('planos') }}">Ver pacotes</a></div>
 {% if pend %}
-<div class="payment-intro"><span class="payment-mark">Kz</span><div><b>Pacote {{ PLANOS[pend.plano].nome }} · {{ pend.meses }} {{ 'mês' if pend.meses==1 else 'meses' }}</b><p style="font-size:24px;font-weight:800;margin:2px 0">{{ pend.valor|kzi }}</p></div></div>
+<div class="payment-intro"><span class="payment-mark">Kz</span><div><b>Pacote {{ PLANOS[pend.plano].nome }} · {{ pend.meses }} {{ 'mês' if pend.meses==1 else 'meses' }}</b><p style="font:700 28px var(--serif);margin:2px 0 0">{{ pend.valor|kzi }}</p></div></div>
 <div class="payment-grid">
- <section class="payment-card"><div class="payment-icon">U</div><span class="eyebrow">PAGAMENTO MÓVEL</span><h2>Unitel Money</h2><p>Envia o valor para este número.</p><div class="payment-number"><span>{{ unitel_money_number }}</span></div></section>
- {% if bai_payment_details %}<section class="payment-card"><div class="payment-icon bai">B</div><span class="eyebrow">TRANSFERÊNCIA BANCÁRIA</span><h2>Banco BAI</h2><div class="payment-number"><span>{{ bai_payment_details }}</span></div></section>{% endif %}
+ <section class="payment-card"><div class="payment-icon">U</div><span class="eyebrow">Pagamento móvel</span><h2>Unitel Money</h2><p>Envia o valor para este número.</p><div class="payment-number">{{ unitel_money_number }}</div></section>
+ {% if bai_payment_details %}<section class="payment-card"><div class="payment-icon bai">B</div><span class="eyebrow">Transferência bancária</span><h2>Banco BAI</h2><div class="payment-number">{{ bai_payment_details }}</div></section>{% endif %}
 </div>
-<section class="panel"><h2>Já pagaste?</h2><p>Ao tocar no botão, o pacote é liberado já. Nós confirmamos o pagamento depois; se não estiver pago, o acesso é bloqueado.</p>
+<section class="panel"><h2>Já pagaste?</h2><p class="m">Ao tocar no botão, o pacote é liberado já. Nós confirmamos o pagamento depois; se não estiver pago, o acesso é bloqueado.</p>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="paguei"><label>Referência da transferência (opcional)<input name="ref" maxlength="60"></label><button class="btn full" type="submit">Já paguei / enviei o comprovativo</button></form>
-{% if whatsapp %}<p><a class="btn btn-ghost" href="https://wa.me/{{ whatsapp }}">Enviar comprovativo por WhatsApp</a></p>{% endif %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="cancelar"><button class="btn btn-ghost btn-small" type="submit">Cancelar pedido</button></form></section>
+{% if whatsapp %}<p style="margin-top:14px"><a class="btn btn-ghost" href="https://wa.me/{{ whatsapp }}">Enviar comprovativo por WhatsApp</a></p>{% endif %}
+<form method="post" style="margin-top:12px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="cancelar"><button class="btn btn-ghost btn-small" type="submit">Cancelar pedido</button></form></section>
 {% else %}
-<section class="panel"><h2>Sem pedido pendente</h2><p>Escolhe um pacote para ver como pagar.</p><a class="btn" href="{{ url_for('planos') }}">Escolher pacote</a></section>
+<section class="panel empty"><span>🧾</span><b>Sem pedido pendente</b><p>Escolhe um pacote para ver como pagar.</p><a class="btn" href="{{ url_for('planos') }}">Escolher pacote</a></section>
 {% endif %}
-{% if hist %}<section class="panel"><h2>Pedidos anteriores</h2><div class="table-wrap"><table><tbody>{% for h in hist %}<tr><td>{{ h.criado.strftime('%d/%m/%Y') }}</td><td>{{ PLANOS[h.plano].nome }} · {{ h.meses }} m</td><td>{{ h.valor|kzi }}</td><td>{{ {'verificar':'A verificar (liberado)','aguarda':'A verificar','ativo':'Confirmado','recusado':'Não pago'}.get(h.estado, h.estado) }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% if hist %}<section class="panel"><h2>Pedidos anteriores</h2><div class="table-wrap"><table><tbody>{% for h in hist %}<tr><td class="n">{{ h.criado.strftime('%d/%m/%Y') }}</td><td>{{ PLANOS[h.plano].nome }} · {{ h.meses }} m</td><td class="n">{{ h.valor|kzi }}</td><td>{{ {'verificar':'A verificar (liberado)','aguarda':'A verificar','ativo':'Confirmado','recusado':'Não pago'}.get(h.estado, h.estado) }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
 {% endblock %}

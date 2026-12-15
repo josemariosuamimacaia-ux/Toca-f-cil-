@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}{{ 'Política de privacidade' if tipo=='privacidade' else 'Termos de uso' }} - CotaFácil{% endblock %}
+{% block desc %}{{ 'Que dados o CotaFácil guarda e para que os usa.' if tipo=='privacidade' else 'Regras de utilização do CotaFácil: pacotes, pagamentos e dados.' }}{% endblock %}
+{% block content %}<div class="panel legal">{% if tipo=='privacidade' %}<h1>Política de privacidade</h1>
+<p>O CotaFácil guarda os dados que introduzes: nome, email, as simulações que guardas e os produtos do teu stock (nome, quantidade e custo).</p>
+<p>Usamos estes dados só para o serviço funcionar: mostrar o teu painel, histórico e stock. Não vendemos os teus dados nem os mostramos a outros utilizadores.</p>
+<p>Para apagar a tua conta ou os teus dados, contacta-nos{% if whatsapp %} pelo <a href="https://wa.me/{{ whatsapp }}">WhatsApp</a>{% endif %}. Contas que nunca pagaram e estão expiradas há mais de 90 dias são apagadas automaticamente.</p>
+{% else %}<h1>Termos de uso</h1><p>O CotaFácil é uma ferramenta de apoio a decisões comerciais. Os resultados da calculadora são estimativas baseadas apenas nos valores que introduzes; confirma sempre os custos reais (taxas, câmbio, transporte) antes de comprar.</p>
+<p>A calculadora é grátis. Os pacotes servem para guardar simulações e stock, com os limites indicados na página de pacotes. Cada pacote serve uma conta. O serviço é fornecido como está, sem garantia de funcionamento ininterrupto.</p>
+<p>Quando indicas que pagaste, o pacote é liberado de imediato e o pagamento é verificado depois; se não estiver pago, o acesso é bloqueado.</p>{% endif %}</div>{% endblock %}

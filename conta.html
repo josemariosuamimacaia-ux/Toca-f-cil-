@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% set noindex = true %}{% block title %}Conta - CotaFácil{% endblock %}
+{% block content %}
+<div class="page-head"><div><span class="eyebrow">A TUA CONTA</span><h1>Conta</h1></div></div>
+<section class="panel"><h2>{{ current_user.name }}</h2><p class="m" style="margin:0">{{ current_user.email }} · Pacote: <b>{{ pl.nome }}</b>{% if pl.ativo %} · válido até {{ pl.ate.strftime('%d/%m/%Y') }}{% else %} · expirado{% endif %}</p></section>
+<section class="panel" style="max-width:480px"><h2>Mudar palavra-passe</h2>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Palavra-passe atual<input type="password" name="atual" required autocomplete="current-password"></label>
+<label>Nova palavra-passe (8 ou mais caracteres)<input type="password" name="nova" required minlength="8" autocomplete="new-password"></label>
+<label>Repete a nova palavra-passe<input type="password" name="nova2" required minlength="8" autocomplete="new-password"></label>
+<button class="btn full" type="submit">Guardar</button></form></section>
+{% endblock %}
