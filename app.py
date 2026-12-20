@@ -116,6 +116,31 @@ class Parceiro(db.Model):
     faturacao = db.Column(db.Integer, default=0, nullable=False)  # Kz
     atualizado = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
+
+PROVINCIAS_ANGOLA = [
+    "Cabinda", "Zaire", "Uíge", "Bengo", "Luanda", "Icolo e Bengo",
+    "Cuanza-Norte", "Malanje", "Lunda-Norte", "Lunda-Sul", "Cuanza-Sul",
+    "Benguela", "Huambo", "Bié", "Moxico", "Moxico Leste", "Namibe",
+    "Huíla", "Cunene", "Cubango", "Cuando"
+]
+
+class DadosProvincia(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    provincia = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    clientes = db.Column(db.Integer, default=0, nullable=False)
+    produtos_vendidos = db.Column(db.Text, default="", nullable=False)
+    produtos_em_falta = db.Column(db.Text, default="", nullable=False)
+    atualizado = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+class CancelamentoProvincia(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    provincia = db.Column(db.String(80), nullable=False, index=True)
+    cliente = db.Column(db.String(120), nullable=False)
+    produto = db.Column(db.String(140), default="", nullable=False)
+    motivo = db.Column(db.String(240), default="", nullable=False)
+    data = db.Column(db.Date, default=date.today, nullable=False)
+    detalhes = db.Column(db.Text, default="", nullable=False)
+
 class Simulation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
@@ -509,9 +534,18 @@ def delete_stock(item_id):
     return redirect(url_for("stock_page"))
 
 @app.route("/mapa")
-@login_required
 def map_page():
     return render_template("map.html")
+
+@app.route("/api/mapa-angola")
+def mapa_dados_publicos():
+    dados = {x.provincia: {"clientes": x.clientes, "produtos_vendidos": x.produtos_vendidos,
+             "produtos_em_falta": x.produtos_em_falta, "atualizado": x.atualizado.strftime("%d/%m/%Y")}
+             for x in DadosProvincia.query.all()}
+    cancelamentos = {}
+    for c in CancelamentoProvincia.query.all():
+        cancelamentos[c.provincia] = cancelamentos.get(c.provincia, 0) + 1
+    return jsonify({"provincias": dados, "cancelamentos": cancelamentos})
 
 @app.route("/parceiros")
 def partners():
@@ -585,6 +619,69 @@ def payments():
 def dono_painel():
     if not is_dono():
         abort(404)
+    if request.method == "POST" and request.form.get("acao") == "guardar_mapa":
+        try:
+            for nome in PROVINCIAS_ANGOLA:
+                clientes_raw = request.form.get("clientes_" + nome, "0").strip()
+                clientes = int(clientes_raw or "0")
+                if clientes < 0 or clientes > 2000000000:
+                    raise ValueError("Número de clientes inválido em " + nome + ".")
+                reg = DadosProvincia.query.filter_by(provincia=nome).first()
+                if not reg:
+                    reg = DadosProvincia(provincia=nome)
+                    db.session.add(reg)
+                reg.clientes = clientes
+                reg.produtos_vendidos = request.form.get("vendidos_" + nome, "").strip()[:5000]
+                reg.produtos_em_falta = request.form.get("faltas_" + nome, "").strip()[:5000]
+            db.session.commit()
+            flash("Dados das 21 províncias guardados. O mapa público foi atualizado.", "success")
+        except (ValueError, SQLAlchemyError) as exc:
+            db.session.rollback()
+            flash(str(exc)[:240] or "Não foi possível guardar os dados do mapa.", "danger")
+        return redirect(url_for("dono_painel") + "#gestao-mapa")
+    if request.method == "POST" and request.form.get("acao") == "novo_cancelamento":
+        try:
+            provincia = request.form.get("provincia", "").strip()
+            cliente = request.form.get("cliente", "").strip()[:120]
+            if provincia not in PROVINCIAS_ANGOLA or not cliente:
+                raise ValueError("Seleciona uma província e indica o cliente.")
+            raw_data = request.form.get("data", "").strip()
+            data_cancel = datetime.strptime(raw_data, "%Y-%m-%d").date() if raw_data else date.today()
+            db.session.add(CancelamentoProvincia(provincia=provincia, cliente=cliente,
+                produto=request.form.get("produto", "").strip()[:140],
+                motivo=request.form.get("motivo", "").strip()[:240], data=data_cancel,
+                detalhes=request.form.get("detalhes", "").strip()[:3000]))
+            db.session.commit()
+            flash("Cancelamento registado.", "success")
+        except (ValueError, SQLAlchemyError) as exc:
+            db.session.rollback()
+            flash(str(exc)[:240] or "Não foi possível registar o cancelamento.", "danger")
+        return redirect(url_for("dono_painel") + "#cancelamentos")
+    if request.method == "POST" and request.form.get("acao") == "editar_cancelamento":
+        cid = request.form.get("id", "")
+        reg = db.session.get(CancelamentoProvincia, int(cid)) if cid.isdigit() else None
+        if reg:
+            provincia = request.form.get("provincia", "").strip()
+            cliente = request.form.get("cliente", "").strip()[:120]
+            try:
+                if provincia not in PROVINCIAS_ANGOLA or not cliente:
+                    raise ValueError("Seleciona uma província e indica o cliente.")
+                raw_data = request.form.get("data", "").strip()
+                reg.provincia, reg.cliente = provincia, cliente
+                reg.produto = request.form.get("produto", "").strip()[:140]
+                reg.motivo = request.form.get("motivo", "").strip()[:240]
+                reg.data = datetime.strptime(raw_data, "%Y-%m-%d").date() if raw_data else date.today()
+                reg.detalhes = request.form.get("detalhes", "").strip()[:3000]
+                db.session.commit(); flash("Cancelamento atualizado.", "success")
+            except (ValueError, SQLAlchemyError) as exc:
+                db.session.rollback(); flash(str(exc)[:240] or "Não foi possível atualizar o cancelamento.", "danger")
+        return redirect(url_for("dono_painel") + "#cancelamentos")
+    if request.method == "POST" and request.form.get("acao") == "eliminar_cancelamento":
+        cid = request.form.get("id", "")
+        reg = db.session.get(CancelamentoProvincia, int(cid)) if cid.isdigit() else None
+        if reg:
+            db.session.delete(reg); db.session.commit(); flash("Registo de cancelamento eliminado.", "success")
+        return redirect(url_for("dono_painel") + "#cancelamentos")
     if request.method == "POST" and request.form.get("acao") == "repor":
         # o cliente esqueceu a palavra-passe: gera uma temporária para lhe enviares (por WhatsApp, por exemplo)
         email = request.form.get("email", "").strip().lower()
@@ -645,7 +742,10 @@ def dono_painel():
     pend = sorted([p for p in Pagamento.query.all() if p.estado in ordem], key=lambda p: (ordem[p.estado], p.id))
     contas = [(u, plano_user(u)) for u in sorted(users.values(), key=lambda u: u.id, reverse=True)[:100]]
     parceiros = Parceiro.query.order_by(Parceiro.clientes.desc(), Parceiro.nome).all()
-    return render_template("dono.html", pend=pend, users=users, contas=contas, parceiros=parceiros)
+    mapa = {x.provincia: x for x in DadosProvincia.query.all()}
+    cancelamentos = CancelamentoProvincia.query.order_by(CancelamentoProvincia.data.desc(), CancelamentoProvincia.id.desc()).all()
+    return render_template("dono.html", pend=pend, users=users, contas=contas, parceiros=parceiros,
+                           provincias=PROVINCIAS_ANGOLA, mapa=mapa, cancelamentos=cancelamentos)
 
 @app.errorhandler(CSRFError)
 def csrf_error(error):

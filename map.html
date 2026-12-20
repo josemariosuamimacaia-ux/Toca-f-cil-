@@ -1,37 +1,39 @@
-{% extends "base.html" %}{% set noindex = true %}{% block title %}Expansão — CotaFácil{% endblock %}
+{% extends "base.html" %}
+{% block title %}Mapa Comercial de Angola · CotaFácil{% endblock %}
+{% block desc %}Mapa interativo das 21 províncias de Angola com dados comerciais registados no CotaFácil.{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+.map-hero{background:linear-gradient(125deg,#101f37,#173d3c 72%,#1d5147);color:#fff;border-radius:22px;padding:24px;margin:8px 0 18px;box-shadow:0 14px 34px #10243a20}.map-hero h1{margin:5px 0 8px;font-size:clamp(25px,4vw,36px)}.map-hero p{margin:0;color:#d7e4e2;max-width:760px}.map-kicker{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#e8bd58;font-weight:800}.map-shell{background:#fff;border:1px solid #e5e8e4;border-radius:20px;overflow:hidden;box-shadow:0 10px 30px #1c2e2410}.map-topline{padding:17px 20px;border-bottom:1px solid #e8ece8;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.map-topline h2{font-size:18px;margin:0;color:#172b36}.map-topline p{margin:4px 0 0;color:#64736d;font-size:13px}.map-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.8fr);min-height:590px}.map-canvas-wrap{background:radial-gradient(ellipse at center,#eaf1ed,#dce7e4);padding:12px;min-width:0}#angola-map{height:570px;width:100%;border-radius:14px;background:#e2ece9}.map-side{padding:22px;border-left:1px solid #e8ece8;background:#fff}.map-side .muted{font-size:12px;color:#77837d;text-transform:uppercase;letter-spacing:.08em;font-weight:800}.map-side h3{font-size:25px;margin:5px 0 4px;color:#142e37}.map-side .seat{color:#697871;font-size:13px;margin:0 0 18px}.map-stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:16px 0}.map-stat{background:#f4f7f4;border:1px solid #e6ece7;border-radius:13px;padding:12px}.map-stat b{display:block;font-size:23px;color:#173e3b}.map-stat span{font-size:11px;color:#6a7770}.map-list{margin:7px 0 16px;padding:0;list-style:none}.map-list li{padding:8px 0;border-bottom:1px solid #eef1ed;font-size:13px;color:#34453e}.map-empty{font-size:13px;color:#7b8580;background:#f7f8f6;padding:12px;border-radius:10px}.map-reset{border:1px solid #cbd8d1;background:#fff;color:#173e3b;border-radius:10px;padding:9px 13px;font-weight:700}.map-source{font-size:11px;color:#7b8580;padding:13px 18px;border-top:1px solid #e8ece8}.province-label{background:#102b3bde;border:1px solid #d4b45f;color:#fff;font-weight:700;font-size:10px;padding:3px 5px;border-radius:5px;box-shadow:none}.province-label:before{display:none}.leaflet-container{font:inherit}.map-legend{display:flex;gap:14px;align-items:center;flex-wrap:wrap;color:#65736d;font-size:12px}.map-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:#2f7a62}.map-legend i.gold{background:#d6a83e}.map-legend i.blue{background:#16364b}@media(max-width:800px){.map-grid{grid-template-columns:1fr}.map-side{border-left:0;border-top:1px solid #e8ece8}.map-canvas-wrap{padding:7px}#angola-map{height:55vh;min-height:420px}.map-hero{padding:19px}}
+</style>
+{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="eyebrow">Visão internacional</span><h1>Presença e expansão</h1><p>Angola é o mercado inicial. Os restantes países representam possibilidades futuras, não operações ativas.</p></div><span class="status-pill"><i></i> 1 mercado ativo</span></div>
-<section class="world-panel">
- <div class="map-heading"><div><span class="eyebrow">CotaFácil · visão global</span><h2>Começamos em Angola.</h2><p>Uma expansão construída passo a passo, com parceiros e procura real.</p></div><div class="map-legend"><span><i class="active-dot"></i> Mercado ativo</span><span><i class="planned-dot"></i> Expansão planeada</span></div></div>
- <div class="world-map" role="img" aria-label="Mapa ilustrativo da expansão mundial, com Angola como mercado ativo e outros mercados planeados">
-  <svg viewBox="0 0 1000 480" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-   <defs><linearGradient id="ocean" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2d2720"/><stop offset="1" stop-color="#1d1a16"/></linearGradient><linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#d9c79a"/><stop offset="1" stop-color="#b39f6e"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-   <rect width="1000" height="480" rx="18" fill="url(#ocean)"/>
-   <g fill="url(#land)" stroke="#efe2bd" stroke-width="1.4" opacity=".95">
-    <path d="M93 108 L126 72 183 54 224 70 247 96 238 123 211 135 200 162 174 169 157 198 133 192 118 166 94 151 77 127Z"/>
-    <path d="M204 208 L229 215 246 250 239 286 221 322 213 364 195 397 178 372 174 338 158 307 164 274 181 247Z"/>
-    <path d="M415 98 L450 78 486 84 508 103 540 98 560 112 550 134 519 139 497 159 468 151 450 132 421 128Z"/>
-    <path d="M469 164 L507 153 540 170 554 207 544 248 527 294 505 335 481 318 469 282 451 245 452 206Z"/>
-    <path d="M542 100 L587 75 647 70 692 88 737 79 790 99 833 128 858 158 838 185 795 184 766 207 729 198 697 218 666 198 628 204 596 181 562 170 546 143Z"/>
-    <path d="M760 257 L795 245 830 259 845 282 829 306 796 311 773 290Z"/>
-    <path d="M881 350 L908 338 929 354 922 375 897 381 881 367Z"/>
-    <path d="M365 100 L380 91 391 102 383 115 369 114Z"/>
-   </g>
-   <g stroke="#d6c8a8" stroke-opacity=".25" stroke-dasharray="4 8" fill="none"><path d="M0 160H1000M0 240H1000M0 320H1000"/><path d="M250 0V480M500 0V480M750 0V480"/></g>
-   <g fill="none" stroke="#ffd84d" stroke-width="2" stroke-dasharray="5 7" opacity=".8"><path d="M493 258 Q540 185 630 160"/><path d="M493 258 Q560 285 620 270"/><path d="M493 258 Q520 315 545 350"/><path d="M493 258 Q600 125 690 125"/></g>
-   <g filter="url(#glow)"><circle cx="493" cy="258" r="10" fill="#7ee0a6"/><circle cx="493" cy="258" r="19" fill="none" stroke="#7ee0a6" stroke-opacity=".65" stroke-width="2"/></g>
-   <g fill="#f7f0e1" font-family="Arial,sans-serif" font-size="13"><text x="510" y="252">ANGOLA</text><text x="643" y="153" opacity=".85">EUROPA</text><text x="635" y="284" opacity=".85">MOÇAMBIQUE</text><text x="548" y="369" opacity=".85">ÁFRICA DO SUL</text><text x="704" y="116" opacity=".85">ÁSIA</text></g>
-   <g fill="#ffd84d"><circle cx="630" cy="160" r="5"/><circle cx="620" cy="270" r="5"/><circle cx="545" cy="350" r="5"/><circle cx="690" cy="125" r="5"/></g>
-  </svg>
- </div>
- <div class="map-foot"><span>Mapa ilustrativo, não representa cobertura operacional ou localização de clientes.</span><span>Plano de expansão sujeito a validação.</span></div>
-</section>
-<div class="country-grid">
- <article class="country-card current"><div><span class="country-flag">🇦🇴</span><span class="country-state">MERCADO INICIAL</span></div><h3>Angola</h3><p>Primeiro mercado de operação e validação.</p><b>Ativo</b></article>
- <article class="country-card"><div><span class="country-flag">🇳🇦</span><span class="country-state">ETAPA FUTURA</span></div><h3>Namíbia</h3><p>Possível expansão regional.</p><b>Planeado</b></article>
- <article class="country-card"><div><span class="country-flag">🇲🇿</span><span class="country-state">ETAPA FUTURA</span></div><h3>Moçambique</h3><p>Possível expansão regional.</p><b>Planeado</b></article>
- <article class="country-card"><div><span class="country-flag">🇿🇲</span><span class="country-state">ETAPA FUTURA</span></div><h3>Zâmbia</h3><p>Mercado a estudar.</p><b>Planeado</b></article>
- <article class="country-card"><div><span class="country-flag">🇿🇦</span><span class="country-state">ETAPA FUTURA</span></div><h3>África do Sul</h3><p>Mercado a estudar.</p><b>Planeado</b></article>
- <article class="country-card"><div><span class="country-flag">🇵🇹</span><span class="country-state">VISÃO FUTURA</span></div><h3>Portugal</h3><p>Possível mercado futuro.</p><b>Planeado</b></article>
-</div>
+<section class="map-hero"><div class="map-kicker">CotaFácil · inteligência comercial</div><h1>Mapa Comercial de Angola</h1><p>Consulta a distribuição de clientes, produtos vendidos e produtos com pouca oferta em cada província. Os indicadores apresentados dependem dos registos reais introduzidos pela administração.</p></section>
+<section class="map-shell"><div class="map-topline"><div><h2>Explorar as 21 províncias</h2><p>Seleciona uma província no mapa para abrir a respetiva ficha comercial.</p></div><div class="map-legend"><span><i></i> Província</span><span><i class="gold"></i> Selecionada</span><span><i class="blue"></i> Sede provincial</span></div></div>
+<div class="map-grid"><div class="map-canvas-wrap"><div id="angola-map" role="application" aria-label="Mapa interativo das províncias de Angola"><p style="padding:20px">A carregar os limites geográficos…</p></div></div>
+<aside class="map-side" aria-live="polite"><div class="muted">Ficha provincial</div><h3 id="province-name">Seleciona uma província</h3><p class="seat" id="province-description">Os dados comerciais aparecerão aqui.</p><div class="map-stats"><div class="map-stat"><b id="province-clients">—</b><span>Clientes registados</span></div><div class="map-stat"><b id="province-cancellations">—</b><span>Cancelamentos registados</span></div></div><div class="muted">Produtos vendidos na região</div><ul class="map-list" id="province-sold"><li class="map-empty">Seleciona uma província.</li></ul><div class="muted">Produtos com pouca oferta / em falta</div><ul class="map-list" id="province-shortages"><li class="map-empty">Sem informação selecionada.</li></ul><button class="map-reset" id="reset-map" type="button">Ver Angola inteira</button></aside></div>
+<div class="map-source">Divisão administrativa baseada na Lei n.º 14/24, de 5 de Setembro de 2024. A geometria cartográfica é fornecida por geodados públicos derivados dessa divisão e deve ser entendida como representação informativa, não como levantamento topográfico ou limite legal.</div></section>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(()=>{
+ const host=document.getElementById('angola-map'); if(!window.L){host.innerHTML='<p style="padding:20px">Não foi possível carregar a biblioteca do mapa. Verifica a ligação à internet.</p>';return;}
+ const map=L.map(host,{zoomControl:true,scrollWheelZoom:false,minZoom:4,maxZoom:9,preferCanvas:true,zoomSnap:.25});
+ const initial=L.latLngBounds([[-18.2,11.4],[-4.2,24.2]]); map.fitBounds(initial,{padding:[18,18]});
+ let layer=null,selected=null,allData={provincias:{},cancelamentos:{}};
+ const style={color:'#f8f7ef',weight:1.7,opacity:1,fillColor:'#4c9477',fillOpacity:.88,lineJoin:'round'};
+ const selectedStyle={color:'#fff',weight:3,fillColor:'#d4a43d',fillOpacity:.98};
+ const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const aliases={'cuanzanorte':'Cuanza-Norte','cuanzasul':'Cuanza-Sul','lund anorte':'Lunda-Norte','lundasul':'Lunda-Sul','moxicoleste':'Moxico Leste'};
+ function provinceName(f){const p=f.properties||{};let raw=p.PROVINCIA||p.provincia||p.NOME||p.nome||p.name||p.NAME_1||p.ADM1_PT||p.ADM1||'';let n=norm(raw);if(aliases[n])return aliases[n];return raw||'Província';}
+ function listInto(el,txt){el.innerHTML='';let values=String(txt||'').split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);if(!values.length){let li=document.createElement('li');li.className='map-empty';li.textContent='Ainda não existem dados registados.';el.appendChild(li);return;}values.forEach(v=>{let li=document.createElement('li');li.textContent='• '+v;el.appendChild(li);});}
+ function showProvince(name){let d=allData.provincias[name]||allData.provincias[Object.keys(allData.provincias).find(k=>norm(k)===norm(name))]||null;document.getElementById('province-name').textContent=name;document.getElementById('province-description').textContent='República de Angola · Informação comercial registada';document.getElementById('province-clients').textContent=d?Number(d.clientes||0).toLocaleString('pt-PT'):'0';document.getElementById('province-cancellations').textContent=Number(allData.cancelamentos[name]||allData.cancelamentos[Object.keys(allData.cancelamentos).find(k=>norm(k)===norm(name))]||0).toLocaleString('pt-PT');listInto(document.getElementById('province-sold'),d?d.produtos_vendidos:'');listInto(document.getElementById('province-shortages'),d?d.produtos_em_falta:'');}
+ Promise.all([fetch('/api/mapa-angola').then(r=>r.ok?r.json():Promise.reject()),fetch('https://raw.githubusercontent.com/sam190890/AGL-_DPA2025_SM/main/Angola_Provincias_v2.geojson').then(r=>r.ok?r.json():Promise.reject())]).then(([stats,geo])=>{
+   allData=stats||allData;layer=L.geoJSON(geo,{style:()=>style,onEachFeature:(f,l)=>{const n=provinceName(f);l.bindTooltip(n,{permanent:true,direction:'center',className:'province-label'});l.on({mouseover:()=>{if(l!==selected)l.setStyle({weight:2.6,fillOpacity:1});},mouseout:()=>{if(l!==selected)layer.resetStyle(l);},click:()=>{if(selected&&selected!==l)layer.resetStyle(selected);selected=l;l.setStyle(selectedStyle);showProvince(n);}});}}).addTo(map);
+   const b=layer.getBounds();if(b.isValid()){map.fitBounds(b,{padding:[28,28]});map.setMaxBounds(b.pad(.18));}
+ }).catch(()=>{host.innerHTML='<div style="padding:22px;color:#34453e"><b>O mapa geográfico não foi carregado.</b><p>Verifica a ligação à internet e tenta novamente. A ficha comercial continua protegida e os dados guardados não são afetados.</p></div>';});
+ document.getElementById('reset-map').addEventListener('click',()=>{if(selected&&layer)layer.resetStyle(selected);selected=null;document.getElementById('province-name').textContent='Seleciona uma província';document.getElementById('province-description').textContent='Os dados comerciais aparecerão aqui.';document.getElementById('province-clients').textContent='—';document.getElementById('province-cancellations').textContent='—';listInto(document.getElementById('province-sold'),'');listInto(document.getElementById('province-shortages'),'');if(layer)map.fitBounds(layer.getBounds(),{padding:[28,28]});});
+})();
+</script>
 {% endblock %}
