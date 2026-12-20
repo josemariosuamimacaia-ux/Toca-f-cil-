@@ -24,7 +24,7 @@
   </nav>
   <div class="account"><span>{{ current_user.name }}</span><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="logout" type="submit">Sair</button></form></div>
   {% else %}
-  <nav class="nav" aria-label="Menu principal"><a class="{{ 'on' if ep=='planos' }}" href="{{ url_for('planos') }}">Pacotes</a><a class="{{ 'on' if ep=='login' }}" href="{{ url_for('login') }}">Entrar</a></nav>
+  <nav class="nav" aria-label="Menu principal"><a class="{{ 'on' if ep=='planos' }}" href="{{ url_for('planos') }}">Pacotes</a><a class="{{ 'on' if ep=='partners' }}" href="{{ url_for('partners') }}">Parceiros</a><a class="{{ 'on' if ep=='login' }}" href="{{ url_for('login') }}">Entrar</a></nav>
   <a class="btn btn-small" href="{{ url_for('register') }}">Criar conta</a>
   {% endif %}
 </div></header>

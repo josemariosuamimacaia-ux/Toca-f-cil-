@@ -1,4 +1,5 @@
 import os
+import re
 import csv
 import io
 import secrets
@@ -33,7 +34,8 @@ def static_files(filename):
 
 # Canais de pagamento: o número móvel foi indicado pelo responsável do projeto.
 DONO = os.environ.get("DONO_EMAIL", "").strip().lower()
-WHATSAPP = os.environ.get("WHATSAPP", "").strip()
+# WhatsApp só com dígitos (wa.me não aceita +, espaços nem traços). Se a variável WHATSAPP não existir, usa o número comercial.
+WHATSAPP = re.sub(r"\D", "", os.environ.get("WHATSAPP", "") or "244947463471")
 UNITEL_MONEY_NUMBER = os.environ.get("UNITEL_MONEY_NUMBER", "947 463 471")
 BAI_PAYMENT_DETAILS = os.environ.get("BAI_PAYMENT_DETAILS", "")
 
@@ -105,6 +107,14 @@ class Pagamento(db.Model):
     ref = db.Column(db.String(60))
     prev_plano = db.Column(db.String(20))
     prev_ate = db.Column(db.DateTime)
+
+class Parceiro(db.Model):
+    """Tabela pública de resultados dos parceiros comerciais (editada só pelo dono)."""
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(100), nullable=False)
+    clientes = db.Column(db.Integer, default=0, nullable=False)
+    faturacao = db.Column(db.Integer, default=0, nullable=False)  # Kz
+    atualizado = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 class Simulation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -504,9 +514,11 @@ def map_page():
     return render_template("map.html")
 
 @app.route("/parceiros")
-@login_required
 def partners():
-    return render_template("partners.html")
+    # Pública: os parceiros veem os seus resultados sem precisarem de conta.
+    lista = Parceiro.query.order_by(Parceiro.clientes.desc(), Parceiro.nome).all()
+    quando = max((p.atualizado for p in lista), default=None)
+    return render_template("partners.html", parceiros=lista, atualizado=quando)
 
 @app.route("/planos")
 def planos():
@@ -585,6 +597,32 @@ def dono_painel():
         else:
             flash("Não existe nenhuma conta com esse email.", "warning")
         return redirect(url_for("dono_painel"))
+    if request.method == "POST" and request.form.get("acao") == "parceiros":
+        # Substitui a tabela inteira pelo que está no formulário (como o botão "Atualizar tabela" do Mukanda).
+        nomes = request.form.getlist("nome")
+        clientes = request.form.getlist("clientes")
+        fats = request.form.getlist("faturacao")
+        novas, erro = [], False
+        for i, n in enumerate(nomes[:60]):
+            n = n.strip()[:100]
+            if not n:
+                if (clientes[i:i + 1] or [""])[0].strip() or (fats[i:i + 1] or [""])[0].strip():
+                    erro = True  # linha com números mas sem nome
+                continue
+            def inteiro(v):
+                try:
+                    return max(0, min(int(float((v or "0").strip().replace(" ", "").replace(",", "."))), 2000000000))
+                except (ValueError, OverflowError):
+                    return 0
+            novas.append(Parceiro(nome=n, clientes=inteiro((clientes[i:i + 1] or [""])[0]), faturacao=inteiro((fats[i:i + 1] or [""])[0])))
+        if erro:
+            flash("Há linhas com números mas sem nome do parceiro. Nada foi guardado.", "danger")
+        else:
+            Parceiro.query.delete()
+            db.session.add_all(novas)
+            db.session.commit()
+            flash(f"Tabela de parceiros atualizada ({len(novas)} linhas). Já aparece na página pública.", "success")
+        return redirect(url_for("dono_painel"))
     if request.method == "POST":
         pid, acao = request.form.get("id", ""), request.form.get("acao")
         p = db.session.get(Pagamento, int(pid)) if pid.isdigit() else None
@@ -606,7 +644,8 @@ def dono_painel():
     ordem = {"verificar": 0, "aguarda": 1, "pendente": 2}
     pend = sorted([p for p in Pagamento.query.all() if p.estado in ordem], key=lambda p: (ordem[p.estado], p.id))
     contas = [(u, plano_user(u)) for u in sorted(users.values(), key=lambda u: u.id, reverse=True)[:100]]
-    return render_template("dono.html", pend=pend, users=users, contas=contas)
+    parceiros = Parceiro.query.order_by(Parceiro.clientes.desc(), Parceiro.nome).all()
+    return render_template("dono.html", pend=pend, users=users, contas=contas, parceiros=parceiros)
 
 @app.errorhandler(CSRFError)
 def csrf_error(error):

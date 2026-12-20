@@ -1,11 +1,24 @@
 {% extends "base.html" %}{% set noindex = true %}{% block title %}Dono - CotaFácil{% endblock %}
 {% block content %}
 <div class="page-head"><div><span class="eyebrow">Dono</span><h1>Pagamentos por verificar</h1></div></div>
-<section class="panel"><div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Pacote</th><th>Valor</th><th>Ref.</th><th></th></tr></thead><tbody>
-{% for p in pend %}<tr><td><b>{{ users[p.user_id].name }}</b><br><small>{{ users[p.user_id].email }}</small></td><td>{{ PLANOS[p.plano].nome }} · {{ p.meses }} m<br><small>{{ {'verificar':'liberado, por verificar','aguarda':'a aguardar','pendente':'sem aviso de pagamento'}[p.estado] }}</small></td><td class="n">{{ p.valor|kzi }}</td><td>{{ p.ref or '-' }}</td>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Pacote</th><th>Valor</th><th>Ref.</th><th></th></tr></thead><tbody>
+{% for p in pend %}<tr><td class="n"><b>CF-{{ p.id }}</b><br><small>{{ p.criado.strftime('%d/%m %H:%M') }}</small></td><td><b>{{ users[p.user_id].name }}</b><br><small>{{ users[p.user_id].email }}</small></td><td>{{ PLANOS[p.plano].nome }} · {{ p.meses }} m<br><small>{{ {'verificar':'liberado, por verificar','aguarda':'a aguardar','pendente':'sem aviso de pagamento'}[p.estado] }}</small></td><td class="n">{{ p.valor|kzi }}</td><td>{{ p.ref or '-' }}</td>
 <td style="white-space:nowrap"><form method="post" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="acao" value="confirmar"><button class="btn btn-small" type="submit">Confirmar pago</button></form>
 <form method="post" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="acao" value="recusar"><button class="btn btn-ghost btn-small" type="submit">Não pago, bloquear</button></form></td></tr>
-{% else %}<tr><td colspan="5" class="empty">Nenhum pedido pendente.</td></tr>{% endfor %}</tbody></table></div></section>
+{% else %}<tr><td colspan="6" class="empty">Nenhum pedido pendente.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h2>Resultados dos parceiros</h2><p class="m">Preenche o nome, os clientes conseguidos e a faturação (Kz). Ao tocar em «Atualizar tabela», os valores aparecem logo na página pública de Parceiros.</p>
+<form method="post" id="fparc"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="parceiros">
+<div class="table-wrap"><table><thead><tr><th>Nome do parceiro</th><th>Clientes</th><th>Faturação (Kz)</th><th></th></tr></thead><tbody id="linhas">
+{% for x in parceiros %}<tr><td><input name="nome" maxlength="100" value="{{ x.nome }}"></td><td><input name="clientes" type="number" min="0" step="1" inputmode="numeric" value="{{ x.clientes }}"></td><td><input name="faturacao" type="number" min="0" step="1" inputmode="numeric" value="{{ x.faturacao }}"></td><td><button class="btn btn-ghost btn-small" type="button" data-remover>Remover</button></td></tr>{% endfor %}
+</tbody></table></div>
+<p style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-ghost" type="button" id="maisparc">+ Adicionar parceiro</button><button class="btn" type="submit">Atualizar tabela</button></p></form>
+<script>
+(function(){var tb=document.getElementById('linhas');
+function nova(){var tr=document.createElement('tr');tr.innerHTML='<td><input name="nome" maxlength="100"></td><td><input name="clientes" type="number" min="0" step="1" inputmode="numeric" value="0"></td><td><input name="faturacao" type="number" min="0" step="1" inputmode="numeric" value="0"></td><td><button class="btn btn-ghost btn-small" type="button" data-remover>Remover</button></td>';tb.appendChild(tr)}
+document.getElementById('maisparc').addEventListener('click',nova);
+tb.addEventListener('click',function(e){var b=e.target.closest('[data-remover]');if(b)b.closest('tr').remove()});
+if(!tb.children.length)nova();})();
+</script></section>
 <section class="panel" style="max-width:520px"><h2>Cliente esqueceu a palavra-passe</h2><p class="m">Gera uma palavra-passe temporária para enviares ao cliente. Ele muda-a depois em Conta.</p>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="acao" value="repor"><label>Email do cliente<input type="email" name="email" required></label><button class="btn full" type="submit">Gerar temporária</button></form></section>
 <section class="panel"><h2>Contas</h2><div class="table-wrap"><table><thead><tr><th>Conta</th><th>Pacote</th><th>Válido até</th></tr></thead><tbody>

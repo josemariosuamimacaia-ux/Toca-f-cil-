@@ -1,7 +1,10 @@
 {% extends "base.html" %}{% set noindex = true %}{% block title %}Parceiros — CotaFácil{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="eyebrow">Ecossistema comercial</span><h1>Parceiros comerciais</h1><p>Uma futura rede para aproximar comerciantes de fornecedores e prestadores de serviços.</p></div><span class="status-pill muted">Em preparação</span></div>
-<section class="partner-hero"><div class="partner-icon">↗</div><div><h2>Encontra fornecedores e serviços com mais contexto.</h2><p>O CotaFácil pretende reunir empresas de importação, transporte, distribuição e fornecimento que queiram apresentar os seus serviços aos comerciantes.</p></div></section>
-<div class="cadernos" style="margin-top:30px"><article class="caderno" data-aba="Importadores"><h3>Compra e importação</h3><p>Empresas que apoiam processos de compra e importação.</p></article><article class="caderno" data-aba="Transportadoras"><h3>Logística</h3><p>Serviços de transporte e logística.</p></article><article class="caderno" data-aba="Fornecedores"><h3>Produtos</h3><p>Empresas que fornecem produtos a comerciantes.</p></article></div>
-<div class="notice" style="margin-top:22px"><b>Esta área ainda não apresenta empresas patrocinadas.</b><p>Os parceiros só serão publicados depois de verificação e acordo comercial. Conteúdos pagos serão sempre identificados como patrocinados.</p></div>
+<div class="page-head"><div><span class="eyebrow">Ecossistema comercial</span><h1>Parceiros comerciais</h1><p>Resultados dos parceiros do CotaFácil: clientes conseguidos e faturação gerada.</p></div></div>
+<section class="panel"><h2>Resultados dos parceiros</h2>
+<div class="table-wrap"><table><thead><tr><th>Parceiro</th><th class="n">Clientes conseguidos</th><th class="n">Faturação</th></tr></thead><tbody>
+{% for p in parceiros %}<tr><td><b>{{ p.nome }}</b></td><td class="n">{{ p.clientes }}</td><td class="n">{{ p.faturacao|kzi }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">Ainda não há resultados publicados.</td></tr>{% endfor %}</tbody></table></div>
+{% if atualizado %}<p class="m" style="margin:12px 0 0">Atualizado em {{ atualizado.strftime('%d/%m/%Y') }}.</p>{% endif %}</section>
+<div class="notice"><b>Como funciona.</b><p>Os números são publicados pelo CotaFácil e atualizados manualmente. Os parceiros só são publicados depois de verificação e acordo comercial.</p></div>
 {% endblock %}
